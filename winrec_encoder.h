@@ -675,8 +675,8 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         // Initialize Mixer Queue
         if (Config->Config->RecordMode == WREC_MODE_MIXED || Config->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
         {
-            // 1 second of stereo samples at configured sample rate
-            Stream->MixerBufferSize = Config->Config->AudioSamplerate * Config->Config->AudioChannels;
+            // 5 seconds of stereo samples at configured sample rate to absorb jitter and stop/drain delays
+            Stream->MixerBufferSize = 5 * Config->Config->AudioSamplerate * Config->Config->AudioChannels;
             Stream->MixerBuffer = (short*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Stream->MixerBufferSize * sizeof(short));
             Stream->MixerWritePtr = 0;
             Stream->MixerReadPtr = 0;
@@ -910,8 +910,8 @@ static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVE
 
     atomic_init(&Stream->AudioSampleAvailable, (1ULL << ENCODER_AUDIO_BUFFER_COUNT) - 1);
 
-    // Initialize Mixer Queue
-    Stream->MixerBufferSize = Encoder->Config->AudioSamplerate * Encoder->Config->AudioChannels;
+    // Initialize Mixer Queue (5 seconds buffer)
+    Stream->MixerBufferSize = 5 * Encoder->Config->AudioSamplerate * Encoder->Config->AudioChannels;
     Stream->MixerBuffer = (short*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Stream->MixerBufferSize * sizeof(short));
     Stream->MixerWritePtr = 0;
     Stream->MixerReadPtr = 0;
