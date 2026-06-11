@@ -62,7 +62,12 @@ bool StartRecording(void)
         bool ok = false;
         if (Info->DataFlow == eRender)
         {
-            ok = WrecAudioCapture_StartLoopback(&Slot->Capture);
+            IMMDevice* Device;
+            if (SUCCEEDED(IMMDeviceEnumerator_GetDevice(g_DeviceList.Enumerator, Info->Id, &Device)))
+            {
+                ok = WrecAudioCapture_StartLoopback(&Slot->Capture, Device);
+                IMMDevice_Release(Device);
+            }
         }
         else
         {

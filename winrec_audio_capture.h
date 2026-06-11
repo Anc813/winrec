@@ -31,7 +31,7 @@ typedef struct
 }
 WrecAudioCapture;
 
-static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture);
+static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture, IMMDevice* Device);
 static bool WrecAudioCapture_StartDevice(WrecAudioCapture* Capture, IMMDevice* Device);
 static void WrecAudioCapture_Stop(WrecAudioCapture* Capture);
 static bool WrecAudioCapture_GetData(WrecAudioCapture* Capture, AudioData* Data, uint64_t ExpectedTimestamp);
@@ -158,20 +158,12 @@ static bool WrecAudioCapture__Init(WrecAudioCapture* Capture, IAudioClient* Clie
     return true;
 }
 
-static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture)
+static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture, IMMDevice* Device)
 {
     Capture->IsLoopback = true;
     Capture->PlayClient = NULL;
-
-    IMMDeviceEnumerator* Enumerator;
-    HR(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void**)&Enumerator));
-
-    IMMDevice* Device;
-    if (FAILED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(Enumerator, eRender, eConsole, &Device)))
-    {
-        IMMDeviceEnumerator_Release(Enumerator);
-        return false;
-    }
+    Capture->Device = Device;
+    IMMDevice_AddRef(Device);
 
     {
         IAudioClient* Client;
@@ -215,8 +207,6 @@ static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture)
         }
     }
 
-    IMMDevice_Release(Device);
-    IMMDeviceEnumerator_Release(Enumerator);
     return true;
 }
 
