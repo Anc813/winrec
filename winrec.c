@@ -429,6 +429,7 @@ bool StartRecording(void)
     g_Recording = true;
     g_StartTick = GetTickCount64();
     SetTimer(g_Tray.Window, 1002, 1000, NULL);
+    g_Tray.IconData.hIcon = g_Tray.RecordIcon;
     WrecTray_UpdateTooltip(&g_Tray, L"winrec (Recording: 00:00:00)");
     return true;
 }
@@ -471,6 +472,7 @@ void StopRecording(void)
     g_Recording = false;
     g_MappingFileName[0] = L'\0';
 
+    g_Tray.IconData.hIcon = g_Tray.IdleIcon;
     WrecTray_UpdateTooltip(&g_Tray, L"winrec (Idle)");
     OutputDebugStringW(L"WREC: Recording stopped\n");
 }

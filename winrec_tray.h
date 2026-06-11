@@ -11,6 +11,8 @@ typedef struct
     HWND Window;
     HMENU Menu;
     bool Visible;
+    HICON IdleIcon;
+    HICON RecordIcon;
 }
 WrecTray;
 
@@ -20,6 +22,7 @@ extern bool g_Recording;
 bool StartRecording(void);
 void StopRecording(void);
 
+static HICON CreateDynamicIcon(bool Recording);
 static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance);
 static void WrecTray_Free(WrecTray* Tray);
@@ -34,7 +37,7 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
     switch (Msg)
     {
     case WREC_TRAY_ICON:
-        if (lParam == WM_RBUTTONUP || lParam == WM_LBUTTONUP)
+        if (lParam == WM_RBUTTONUP)
         {
             POINT p;
             GetCursorPos(&p);
@@ -61,6 +64,17 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             // Track popup menu
             TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
             PostMessageW(hWnd, WM_NULL, 0, 0);
+        }
+        else if (lParam == WM_LBUTTONUP)
+        {
+            if (g_Recording)
+            {
+                StopRecording();
+            }
+            else
+            {
+                StartRecording();
+            }
         }
         break;
 
@@ -194,12 +208,15 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 
+    Tray->IdleIcon = CreateDynamicIcon(false);
+    Tray->RecordIcon = CreateDynamicIcon(true);
+
     Tray->IconData.cbSize = sizeof(NOTIFYICONDATAW);
     Tray->IconData.hWnd = Tray->Window;
     Tray->IconData.uID = 1;
     Tray->IconData.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     Tray->IconData.uCallbackMessage = WREC_TRAY_ICON;
-    Tray->IconData.hIcon = LoadIconW(Instance, MAKEINTRESOURCEW(101));
+    Tray->IconData.hIcon = Tray->IdleIcon;
     wcscpy_s(Tray->IconData.szTip, ARRAYSIZE(Tray->IconData.szTip), WREC_TITLE L" (Idle)");
 
     return true;
@@ -220,6 +237,16 @@ static void WrecTray_Free(WrecTray* Tray)
     {
         DestroyWindow(Tray->Window);
         Tray->Window = NULL;
+    }
+    if (Tray->IdleIcon)
+    {
+        DestroyIcon(Tray->IdleIcon);
+        Tray->IdleIcon = NULL;
+    }
+    if (Tray->RecordIcon)
+    {
+        DestroyIcon(Tray->RecordIcon);
+        Tray->RecordIcon = NULL;
     }
 }
 
@@ -248,4 +275,86 @@ static void WrecTray_UpdateTooltip(WrecTray* Tray, const wchar_t* Text)
     {
         Shell_NotifyIconW(NIM_MODIFY, &Tray->IconData);
     }
+}
+
+static HICON CreateDynamicIcon(bool Recording)
+{
+    int Width = GetSystemMetrics(SM_CXSMICON);
+    int Height = GetSystemMetrics(SM_CYSMICON);
+
+    HDC hdc = GetDC(NULL);
+    HDC hMemDC = CreateCompatibleDC(hdc);
+    HBITMAP hColorBmp = CreateCompatibleBitmap(hdc, Width, Height);
+    HBITMAP hMonoMask = CreateBitmap(Width, Height, 1, 1, NULL);
+
+    // 1. Draw color bitmap (XOR mask)
+    HGDIOBJ hOldBmp = SelectObject(hMemDC, hColorBmp);
+    RECT rc = {0, 0, Width, Height};
+    HBRUSH hBgBrush = CreateSolidBrush(RGB(0, 0, 0));
+    FillRect(hMemDC, &rc, hBgBrush);
+    DeleteObject(hBgBrush);
+
+    HBRUSH hShapeBrush;
+    if (Recording)
+    {
+        // Red square
+        hShapeBrush = CreateSolidBrush(RGB(230, 20, 20));
+        RECT sqRc = {2, 2, Width - 2, Height - 2};
+        FillRect(hMemDC, &sqRc, hShapeBrush);
+    }
+    else
+    {
+        // Dark green circle
+        hShapeBrush = CreateSolidBrush(RGB(0, 100, 0));
+        HGDIOBJ hOldBrush = SelectObject(hMemDC, hShapeBrush);
+        HPEN hPen = CreatePen(PS_SOLID, 1, RGB(0, 100, 0));
+        HGDIOBJ hOldPen = SelectObject(hMemDC, hPen);
+        Ellipse(hMemDC, 2, 2, Width - 2, Height - 2);
+        SelectObject(hMemDC, hOldBrush);
+        SelectObject(hMemDC, hOldPen);
+        DeleteObject(hPen);
+    }
+    DeleteObject(hShapeBrush);
+
+    // 2. Draw mask bitmap (AND mask: 1/white for transparent, 0/black for solid)
+    SelectObject(hMemDC, hMonoMask);
+    HBRUSH hWhiteBrush = CreateSolidBrush(RGB(255, 255, 255));
+    FillRect(hMemDC, &rc, hWhiteBrush);
+    DeleteObject(hWhiteBrush);
+
+    HBRUSH hBlackBrush = CreateSolidBrush(RGB(0, 0, 0));
+    if (Recording)
+    {
+        RECT sqRc = {2, 2, Width - 2, Height - 2};
+        FillRect(hMemDC, &sqRc, hBlackBrush);
+    }
+    else
+    {
+        HGDIOBJ hOldBrush = SelectObject(hMemDC, hBlackBrush);
+        HPEN hBlackPen = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
+        HGDIOBJ hOldPen = SelectObject(hMemDC, hBlackPen);
+        Ellipse(hMemDC, 2, 2, Width - 2, Height - 2);
+        SelectObject(hMemDC, hOldBrush);
+        SelectObject(hMemDC, hOldPen);
+        DeleteObject(hBlackPen);
+    }
+    DeleteObject(hBlackBrush);
+
+    SelectObject(hMemDC, hOldBmp);
+    DeleteDC(hMemDC);
+    ReleaseDC(NULL, hdc);
+
+    ICONINFO ii = {0};
+    ii.fIcon = TRUE;
+    ii.xHotspot = 0;
+    ii.yHotspot = 0;
+    ii.hbmMask = hMonoMask;
+    ii.hbmColor = hColorBmp;
+
+    HICON hIcon = CreateIconIndirect(&ii);
+
+    DeleteObject(hColorBmp);
+    DeleteObject(hMonoMask);
+
+    return hIcon;
 }
