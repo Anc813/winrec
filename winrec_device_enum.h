@@ -4,6 +4,7 @@
 #include <mmdeviceapi.h>
 
 DEFINE_GUID(IID_IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b, 0x9d, 0x00, 0xd0, 0x08, 0xe1, 0x37, 0x2a, 0x86);
+DEFINE_GUID(IID_IMMEndpoint, 0x1be09788, 0x6894, 0x4089, 0x85, 0x86, 0x9a, 0x2a, 0x6c, 0x26, 0x5a, 0xc5);
 
 typedef struct
 {
@@ -103,7 +104,16 @@ bool WrecDeviceList_Refresh(WrecDeviceList* List)
         PropVariantClear(&Name);
         IPropertyStore_Release(Props);
 
-        IMMDevice_GetDataFlow(Device, &Info->DataFlow);
+        IMMEndpoint* Endpoint;
+        if (SUCCEEDED(IMMDevice_QueryInterface(Device, &IID_IMMEndpoint, (void**)&Endpoint)))
+        {
+            IMMEndpoint_GetDataFlow(Endpoint, &Info->DataFlow);
+            IMMEndpoint_Release(Endpoint);
+        }
+        else
+        {
+            Info->DataFlow = eRender; // Fallback
+        }
         Info->IsActive = true;
         Info->PeakValue = 0.0f;
 

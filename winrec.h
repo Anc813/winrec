@@ -7,14 +7,26 @@
 #define _UNICODE
 #endif
 
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef COBJMACROS
 #define COBJMACROS
+#endif
+#ifndef INITGUID
 #define INITGUID
+#endif
 
 #include <windows.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdatomic.h>
+#include <avrt.h>
+#include <mfapi.h>
+#include <endpointvolume.h>
+#include <functiondiscoverykeys_devpkey.h>
+
+#define MF_UNITS_PER_SECOND 10000000ULL
 
 #define WREC_TITLE L"winrec"
 #define WREC_VERSION L"0.1.0"
@@ -28,7 +40,9 @@
 #define WREC__FILE__ __FILE__ ":"
 #define WREC__LINE__ WREC__LINESTRING " "
 
+#ifndef ARRAYSIZE
 #define ARRAYSIZE(a) (sizeof(a) / sizeof((a)[0]))
+#endif
 
 #define MUL_DIV_ROUND_UP(a, b, c) (((a) * (b) + (c) - 1) / (c))
 
