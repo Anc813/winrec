@@ -34,6 +34,8 @@ WrecAudioCapture;
 static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture, IMMDevice* Device);
 static bool WrecAudioCapture_StartDevice(WrecAudioCapture* Capture, IMMDevice* Device);
 static void WrecAudioCapture_Stop(WrecAudioCapture* Capture);
+static void WrecAudioCapture_StopThread(WrecAudioCapture* Capture);
+static void WrecAudioCapture_FreeResources(WrecAudioCapture* Capture);
 static bool WrecAudioCapture_GetData(WrecAudioCapture* Capture, AudioData* Data, uint64_t ExpectedTimestamp);
 static void WrecAudioCapture_ReleaseData(WrecAudioCapture* Capture, AudioData* Data);
 
@@ -276,33 +278,75 @@ static bool WrecAudioCapture_StartDevice(WrecAudioCapture* Capture, IMMDevice* D
     return true;
 }
 
-static void WrecAudioCapture_Stop(WrecAudioCapture* Capture)
+static void WrecAudioCapture_StopThread(WrecAudioCapture* Capture)
 {
     Capture->Stop = true;
-    SetEvent(Capture->Event);
-    WaitForSingleObject(Capture->Thread, INFINITE);
+    if (Capture->Event)
+    {
+        SetEvent(Capture->Event);
+    }
+    if (Capture->Thread)
+    {
+        WaitForSingleObject(Capture->Thread, INFINITE);
+    }
+}
 
-    CloseHandle(Capture->Thread);
-    CloseHandle(Capture->Event);
+static void WrecAudioCapture_FreeResources(WrecAudioCapture* Capture)
+{
+    if (Capture->Thread)
+    {
+        CloseHandle(Capture->Thread);
+        Capture->Thread = NULL;
+    }
+    if (Capture->Event)
+    {
+        CloseHandle(Capture->Event);
+        Capture->Event = NULL;
+    }
 
-    UnmapViewOfFileEx(Capture->Buffer, 0);
-    UnmapViewOfFileEx(Capture->Buffer + Capture->BufferSize, 0);
+    if (Capture->Buffer)
+    {
+        UnmapViewOfFile(Capture->Buffer);
+        UnmapViewOfFile(Capture->Buffer + Capture->BufferSize);
+        Capture->Buffer = NULL;
+    }
 
-    CoTaskMemFree(Capture->Format);
+    if (Capture->Format)
+    {
+        CoTaskMemFree(Capture->Format);
+        Capture->Format = NULL;
+    }
 
     if (Capture->PlayClient)
     {
         IAudioClient_Stop(Capture->PlayClient);
         IAudioClient_Release(Capture->PlayClient);
+        Capture->PlayClient = NULL;
     }
 
-    IAudioCaptureClient_Release(Capture->CaptureClient);
-    IAudioClient_Release(Capture->RecordClient);
+    if (Capture->CaptureClient)
+    {
+        IAudioCaptureClient_Release(Capture->CaptureClient);
+        Capture->CaptureClient = NULL;
+    }
+
+    if (Capture->RecordClient)
+    {
+        IAudioClient_Release(Capture->RecordClient);
+        Capture->RecordClient = NULL;
+    }
 
     if (Capture->Device)
     {
         IMMDevice_Release(Capture->Device);
+        Capture->Device = NULL;
     }
+}
+
+static void WrecAudioCapture_Stop(WrecAudioCapture* Capture)
+{
+    WrecAudioCapture_StopThread(Capture);
+    WrecAudioCapture_FreeResources(Capture);
 }
 
 static bool WrecAudioCapture_GetData(WrecAudioCapture* Capture, AudioData* Data, uint64_t ExpectedTimestamp)

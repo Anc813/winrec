@@ -196,7 +196,7 @@ static void StartFinalizeEncoder(WrecEncoder* Encoder)
 static void StopAndDrainCaptureSlot(WrecCaptureSlot* Slot, WrecEncoder* Encoder, int StreamIdx)
 {
     if (!Slot->Recording) return;
-    WrecAudioCapture_Stop(&Slot->Capture);
+    WrecAudioCapture_StopThread(&Slot->Capture);
 
     AudioData Data;
     while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
@@ -208,6 +208,8 @@ static void StopAndDrainCaptureSlot(WrecCaptureSlot* Slot, WrecEncoder* Encoder,
         WrecEncoder_NewSamples(Encoder, StreamIdx, Data.Samples, (DWORD)Data.Count, Data.Time);
         WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
     }
+
+    WrecAudioCapture_FreeResources(&Slot->Capture);
 }
 
 static void GenerateFileName(LPWSTR Buffer, size_t MaxLen, const SYSTEMTIME* st, int Index)
