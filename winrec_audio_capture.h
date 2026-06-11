@@ -307,8 +307,8 @@ static bool WrecAudioCapture_GetData(WrecAudioCapture* Capture, AudioData* Data,
     {
         if (ExpectedTimestamp)
         {
-            const int64_t MaxDelta = 500 * Capture->Freq;
-            int64_t Delta = 1000 * (ExpectedTimestamp - Timestamp);
+            const int64_t MaxDelta = 5000000; // 500ms in 100ns units
+            int64_t Delta = (int64_t)ExpectedTimestamp - (int64_t)Timestamp;
 
             if (Delta < -MaxDelta || Delta > +MaxDelta)
             {
@@ -321,11 +321,13 @@ static bool WrecAudioCapture_GetData(WrecAudioCapture* Capture, AudioData* Data,
 
     if (Capture->UseDeviceTimestamp)
     {
-        Data->Time = MFllMulDiv(Timestamp, Capture->Freq, MF_UNITS_PER_SECOND, 0);
+        Data->Time = Timestamp;
     }
     else
     {
-        Data->Time = Capture->StartQpc + MFllMulDiv(Position - Capture->StartPos, Capture->Freq, Capture->Format->nSamplesPerSec, 0);
+        uint64_t StartHns = MFllMulDiv(Capture->StartQpc, MF_UNITS_PER_SECOND, Capture->Freq, 0);
+        uint64_t OffsetHns = MFllMulDiv(Position - Capture->StartPos, MF_UNITS_PER_SECOND, Capture->Format->nSamplesPerSec, 0);
+        Data->Time = StartHns + OffsetHns;
     }
 
     Data->Samples = BufferPtr;

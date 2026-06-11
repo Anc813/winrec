@@ -161,7 +161,7 @@ static void ProcessAudioData(void)
         if (!Slot->Recording) continue;
 
         AudioData Data;
-        if (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
+        while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
         {
             if (Slot->Encoder.StartTime == 0)
             {
