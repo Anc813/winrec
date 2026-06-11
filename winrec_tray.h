@@ -152,7 +152,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     Tray->IconData.uID = 1;
     Tray->IconData.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     Tray->IconData.uCallbackMessage = WREC_TRAY_ICON;
-    Tray->IconData.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+    Tray->IconData.hIcon = LoadIconW(Instance, MAKEINTRESOURCEW(101));
     wcscpy_s(Tray->IconData.szTip, ARRAYSIZE(Tray->IconData.szTip), WREC_TITLE L" (Idle)");
 
     return true;
