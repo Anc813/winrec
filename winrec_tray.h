@@ -2,7 +2,7 @@
 
 #include "winrec.h"
 
-#define WREC_TRAY_ICON WM_USER + 1
+#define WREC_TRAY_ICON (WM_USER + 1)
 
 typedef struct
 {
@@ -13,9 +13,167 @@ typedef struct
 }
 WrecTray;
 
+// Forward declarations of functions implemented in winrec.c
+extern bool g_Running;
+extern bool g_Recording;
+bool StartRecording(void);
+void StopRecording(void);
+
 static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance);
 static void WrecTray_Free(WrecTray* Tray);
 static void WrecTray_Show(WrecTray* Tray);
 static void WrecTray_Hide(WrecTray* Tray);
 static void WrecTray_UpdateTooltip(WrecTray* Tray, const wchar_t* Text);
+
+static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
+{
+    WrecTray* Tray = (WrecTray*)GetWindowLongPtrW(hWnd, GWLP_USERDATA);
+
+    switch (Msg)
+    {
+    case WREC_TRAY_ICON:
+        if (lParam == WM_RBUTTONUP || lParam == WM_LBUTTONUP)
+        {
+            POINT p;
+            GetCursorPos(&p);
+            SetForegroundWindow(hWnd);
+
+            HMENU SubMenu = Tray->Menu;
+            
+            // Enable/disable based on g_Recording
+            EnableMenuItem(SubMenu, 1, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 2, MF_BYCOMMAND | (g_Recording ? MF_ENABLED : MF_GRAYED));
+
+            // Track popup menu
+            TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
+            PostMessageW(hWnd, WM_NULL, 0, 0);
+        }
+        break;
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam))
+        {
+        case 1: // Start Recording
+            StartRecording();
+            break;
+        case 2: // Stop Recording
+            StopRecording();
+            break;
+        case 3: // Exit
+            g_Running = false;
+            break;
+        }
+        break;
+
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        break;
+    }
+
+    return DefWindowProcW(hWnd, Msg, wParam, lParam);
+}
+
+static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
+{
+    ZeroMemory(Tray, sizeof(*Tray));
+
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = WrecTray__WndProc;
+    wc.hInstance = Instance;
+    wc.lpszClassName = L"WrecTrayWindowClass";
+
+    if (!RegisterClassW(&wc))
+    {
+        if (GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        {
+            return false;
+        }
+    }
+
+    Tray->Window = CreateWindowExW(
+        0,
+        L"WrecTrayWindowClass",
+        L"winrec tray window",
+        0,
+        0, 0, 0, 0,
+        NULL,
+        NULL,
+        Instance,
+        NULL
+    );
+
+    if (!Tray->Window)
+    {
+        return false;
+    }
+
+    SetWindowLongPtrW(Tray->Window, GWLP_USERDATA, (LONG_PTR)Tray);
+
+    Tray->Menu = CreatePopupMenu();
+    if (!Tray->Menu)
+    {
+        DestroyWindow(Tray->Window);
+        return false;
+    }
+
+    AppendMenuW(Tray->Menu, MF_STRING, 1, L"Start Recording");
+    AppendMenuW(Tray->Menu, MF_STRING, 2, L"Stop Recording");
+    AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
+
+    Tray->IconData.cbSize = sizeof(NOTIFYICONDATAW);
+    Tray->IconData.hWnd = Tray->Window;
+    Tray->IconData.uID = 1;
+    Tray->IconData.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    Tray->IconData.uCallbackMessage = WREC_TRAY_ICON;
+    Tray->IconData.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+    wcscpy_s(Tray->IconData.szTip, ARRAYSIZE(Tray->IconData.szTip), WREC_TITLE L" (Idle)");
+
+    return true;
+}
+
+static void WrecTray_Free(WrecTray* Tray)
+{
+    if (Tray->Visible)
+    {
+        WrecTray_Hide(Tray);
+    }
+    if (Tray->Menu)
+    {
+        DestroyMenu(Tray->Menu);
+        Tray->Menu = NULL;
+    }
+    if (Tray->Window)
+    {
+        DestroyWindow(Tray->Window);
+        Tray->Window = NULL;
+    }
+}
+
+static void WrecTray_Show(WrecTray* Tray)
+{
+    if (!Tray->Visible)
+    {
+        Shell_NotifyIconW(NIM_ADD, &Tray->IconData);
+        Tray->Visible = true;
+    }
+}
+
+static void WrecTray_Hide(WrecTray* Tray)
+{
+    if (Tray->Visible)
+    {
+        Shell_NotifyIconW(NIM_DELETE, &Tray->IconData);
+        Tray->Visible = false;
+    }
+}
+
+static void WrecTray_UpdateTooltip(WrecTray* Tray, const wchar_t* Text)
+{
+    wcscpy_s(Tray->IconData.szTip, ARRAYSIZE(Tray->IconData.szTip), Text);
+    if (Tray->Visible)
+    {
+        Shell_NotifyIconW(NIM_MODIFY, &Tray->IconData);
+    }
+}

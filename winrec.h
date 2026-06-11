@@ -25,6 +25,7 @@
 #include <mfapi.h>
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
+#include <shellapi.h>
 
 #define MF_UNITS_PER_SECOND 10000000ULL
 
@@ -53,3 +54,8 @@ typedef struct
     uint64_t Time;
 }
 AudioData;
+
+extern bool g_Running;
+extern bool g_Recording;
+bool StartRecording(void);
+void StopRecording(void);
