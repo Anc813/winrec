@@ -100,8 +100,8 @@ typedef struct
     // Mixer Queue (only used in Mixed Mode)
     short* MixerBuffer;
     uint32_t MixerBufferSize;      // In short samples
-    uint32_t MixerWritePtr;         // In short samples
-    uint32_t MixerReadPtr;          // In short samples
+    uint64_t MixerWritePtr;         // In short samples
+    uint64_t MixerReadPtr;          // In short samples
     uint64_t MixerSamplesWritten;   // Total short samples written to this queue
     bool Active;
 }
@@ -114,10 +114,13 @@ typedef struct
     WrecEncoderStream Streams[MAX_STREAMS];
     int StreamCount;
     UINT64 StartTime;
+    bool Stopping;
 
     // Mixing state
     uint64_t MixerMixedSamples;     // Total short samples mixed and written so far
     WrecConfig* Config;
+    short* MixerScratchBuffer;
+    uint32_t MixerScratchBufferSize; // In short samples
 }
 WrecEncoder;
 
@@ -181,6 +184,7 @@ static HRESULT STDMETHODCALLTYPE WrecEncoder__AudioInvoke(IMFAsyncCallback* this
                 atomic_fetch_or(&Stream->AudioSampleAvailable, 1ULL << Index);
                 WakeByAddressSingle((PVOID)&Stream->AudioSampleAvailable);
                 // Keep the sample resurrected with ref count 1 for reuse
+                IMFSample_Release(Sample);
                 return S_OK;
             }
         }
@@ -211,9 +215,18 @@ static void WrecEncoder__OutputAudioSamples(WrecEncoder* Encoder, int StreamIdx)
         uint64_t Available = atomic_load(&Stream->AudioSampleAvailable);
         while (Available == 0)
         {
+            if (Encoder->Stopping)
+            {
+                break;
+            }
             uint64_t Zero = 0;
             WaitOnAddress((PVOID)&Stream->AudioSampleAvailable, &Zero, sizeof(Zero), INFINITE);
             Available = atomic_load(&Stream->AudioSampleAvailable);
+        }
+
+        if (Available == 0)
+        {
+            break;
         }
 
         DWORD Index;
@@ -274,7 +287,7 @@ static void WrecEncoder__OutputAudioSamples(WrecEncoder* Encoder, int StreamIdx)
 static void WrecEncoder__PushToMixer(WrecEncoder* Encoder, int StreamIdx, const short* Samples, uint32_t SampleCount)
 {
     WrecEncoderStream* Stream = &Encoder->Streams[StreamIdx];
-    uint32_t Available = Stream->MixerBufferSize - (Stream->MixerWritePtr - Stream->MixerReadPtr);
+    uint32_t Available = Stream->MixerBufferSize - (uint32_t)(Stream->MixerWritePtr - Stream->MixerReadPtr);
     if (SampleCount > Available)
     {
         OutputDebugStringW(L"WREC MIXER: Buffer overflow! Dropping samples.\n");
@@ -294,18 +307,19 @@ static void WrecEncoder__PushToMixer(WrecEncoder* Encoder, int StreamIdx, const 
 static void WrecEncoder__PushSilenceToMixer(WrecEncoder* Encoder, int StreamIdx, uint64_t Count)
 {
     WrecEncoderStream* Stream = &Encoder->Streams[StreamIdx];
-    uint32_t Available = Stream->MixerBufferSize - (Stream->MixerWritePtr - Stream->MixerReadPtr);
+    uint32_t Available = Stream->MixerBufferSize - (uint32_t)(Stream->MixerWritePtr - Stream->MixerReadPtr);
     if (Count > Available)
     {
         Count = Available;
     }
 
-    for (uint32_t i = 0; i < Count; i++)
+    uint32_t CountToPush = (uint32_t)Count;
+    for (uint32_t i = 0; i < CountToPush; i++)
     {
         Stream->MixerBuffer[(Stream->MixerWritePtr + i) % Stream->MixerBufferSize] = 0;
     }
-    Stream->MixerWritePtr += (uint32_t)Count;
-    Stream->MixerSamplesWritten += Count;
+    Stream->MixerWritePtr += CountToPush;
+    Stream->MixerSamplesWritten += CountToPush;
 }
 
 static void WrecEncoder__MixAndWrite(WrecEncoder* Encoder)
@@ -331,8 +345,23 @@ static void WrecEncoder__MixAndWrite(WrecEncoder* Encoder)
 
     uint32_t CountToMix = (uint32_t)(MinSamplesWritten - Encoder->MixerMixedSamples);
 
-    short* MixedBuffer = (short*)HeapAlloc(GetProcessHeap(), 0, CountToMix * sizeof(short));
-    if (!MixedBuffer) return;
+    if (CountToMix > Encoder->MixerScratchBufferSize)
+    {
+        uint32_t NewSize = CountToMix;
+        short* NewBuffer = NULL;
+        if (Encoder->MixerScratchBuffer)
+        {
+            NewBuffer = (short*)HeapReAlloc(GetProcessHeap(), 0, Encoder->MixerScratchBuffer, NewSize * sizeof(short));
+        }
+        else
+        {
+            NewBuffer = (short*)HeapAlloc(GetProcessHeap(), 0, NewSize * sizeof(short));
+        }
+        if (!NewBuffer) return;
+        Encoder->MixerScratchBuffer = NewBuffer;
+        Encoder->MixerScratchBufferSize = NewSize;
+    }
+    short* MixedBuffer = Encoder->MixerScratchBuffer;
 
     for (uint32_t i = 0; i < CountToMix; i++)
     {
@@ -374,8 +403,6 @@ static void WrecEncoder__MixAndWrite(WrecEncoder* Encoder)
 
     IMFSinkWriter_WriteSample(Encoder->Writer, 0, Sample);
     IMFSample_Release(Sample);
-
-    HeapFree(GetProcessHeap(), 0, MixedBuffer);
 
     for (int s = 0; s < Encoder->StreamCount; s++)
     {
@@ -421,6 +448,9 @@ void WrecEncoder_Init(WrecEncoder* Encoder)
     Encoder->AudioSampleCallback.lpVtbl = &WrecEncoder__AudioSampleCallbackVtbl;
     Encoder->StreamCount = 0;
     Encoder->MixerMixedSamples = 0;
+    Encoder->Stopping = false;
+    Encoder->MixerScratchBuffer = NULL;
+    Encoder->MixerScratchBufferSize = 0;
 }
 
 bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderConfig* Config)
@@ -431,7 +461,8 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
     Encoder->StreamCount = Config->StreamCount;
     Encoder->Config = Config->Config;
     Encoder->MixerMixedSamples = 0;
-    Encoder->StartTime = 0;
+    Encoder->StartTime = (UINT64)-1;
+    Encoder->Stopping = false;
 
     // 1. Create Sink Writer
     IMFAttributes* Attributes;
@@ -624,6 +655,8 @@ bail:
 
 void WrecEncoder_Stop(WrecEncoder* Encoder)
 {
+    Encoder->Stopping = true;
+
     // 1. Drain resamplers
     for (int s = 0; s < Encoder->StreamCount; s++)
     {
@@ -663,6 +696,13 @@ void WrecEncoder_Stop(WrecEncoder* Encoder)
             Stream->MixerBuffer = NULL;
         }
     }
+
+    if (Encoder->MixerScratchBuffer)
+    {
+        HeapFree(GetProcessHeap(), 0, Encoder->MixerScratchBuffer);
+        Encoder->MixerScratchBuffer = NULL;
+        Encoder->MixerScratchBufferSize = 0;
+    }
 }
 
 void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples, DWORD FrameCount, uint64_t Time)
@@ -670,7 +710,7 @@ void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples
     WrecEncoderStream* Stream = &Encoder->Streams[StreamIdx];
     if (!Stream->Active) return;
 
-    Assert(Encoder->StartTime != 0);
+    Assert(Encoder->StartTime != (UINT64)-1);
 
     uint64_t RelTime = (Time > Encoder->StartTime) ? (Time - Encoder->StartTime) : 0;
 

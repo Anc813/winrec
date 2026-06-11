@@ -1,6 +1,7 @@
 #pragma once
 
 #include "winrec.h"
+#include "winrec_config.h"
 
 #define WREC_TRAY_ICON (WM_USER + 1)
 

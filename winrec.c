@@ -558,7 +558,7 @@ static void ProcessAudioData(void)
             AudioData Data;
             while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
             {
-                if (Slot->Encoder.StartTime == 0)
+                if (Slot->Encoder.StartTime == (UINT64)-1)
                 {
                     Slot->Encoder.StartTime = Data.Time;
                 }
@@ -578,7 +578,7 @@ static void ProcessAudioData(void)
             AudioData Data;
             while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
             {
-                if (g_Encoder.StartTime == 0)
+                if (g_Encoder.StartTime == (UINT64)-1)
                 {
                     g_Encoder.StartTime = Data.Time;
                 }

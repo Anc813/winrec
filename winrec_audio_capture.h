@@ -132,8 +132,6 @@ static bool WrecAudioCapture__Init(WrecAudioCapture* Capture, IAudioClient* Clie
     void* View2 = MapViewOfFile3(Section, NULL, Placeholder2, 0, BufferSize, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, NULL, 0);
 
     CloseHandle(Section);
-    VirtualFree(Placeholder1, 0, MEM_RELEASE);
-    VirtualFree(Placeholder2, 0, MEM_RELEASE);
 
     Capture->Buffer = (uint8_t*)View1;
     Capture->BufferSize = BufferSize;
