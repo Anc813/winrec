@@ -144,6 +144,10 @@ bool StartRecording(void)
     FILE* f = NULL;
     _wfopen_s(&f, g_MappingFileName, L"w, ccs=UTF-8");
 
+    // NOTE: This records each audio device to a separate M4A file.
+    // This separate-file mode is highly useful for debugging audio capture issues.
+    // In the future, if multiplexing into a single file is implemented, we can use 
+    // g_Config.SeparateFiles to toggle between separate-files debug mode and single-file mode.
     for (DWORD i = 0; i < g_DeviceList.Count && g_CaptureCount < MAX_CAPTURES; i++)
     {
         WrecDeviceInfo* Info = &g_DeviceList.Devices[i];

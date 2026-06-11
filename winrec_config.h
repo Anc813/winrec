@@ -18,6 +18,7 @@ typedef struct
     DWORD MaxRecordSeconds;
     DWORD MaxFileSizeMB;
     bool FragmentedOutput;
+    bool SeparateFiles; // If true, records each device to its own M4A file (useful for debugging)
 }
 WrecConfig;
 
@@ -30,4 +31,5 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->MaxRecordSeconds = 0;
     Config->MaxFileSizeMB = 0;
     Config->FragmentedOutput = true;
+    Config->SeparateFiles = true;
 }
