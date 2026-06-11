@@ -61,7 +61,15 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
         break;
 
     case WM_WREC_DEVICE_CHANGE:
-        OnDeviceChange();
+        SetTimer(hWnd, 1001, 200, NULL);
+        break;
+
+    case WM_TIMER:
+        if (wParam == 1001)
+        {
+            KillTimer(hWnd, 1001);
+            OnDeviceChange();
+        }
         break;
 
     case WM_COMMAND:

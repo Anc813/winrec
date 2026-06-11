@@ -96,6 +96,7 @@ typedef struct
     DWORD AudioFrameSize;
     DWORD AudioSampleRate;
     int StreamIndex; // Stream index in Sink Writer (-1 if Mixed Mode)
+    uint64_t NextSampleTime; // Expected relative timestamp of next sample in 100-ns units
 
     // Mixer Queue (only used in Mixed Mode)
     short* MixerBuffer;
@@ -616,6 +617,7 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         MFCreateSample(&Stream->AudioInputSample);
         Stream->AudioFrameSize = InputFormat->nBlockAlign;
         Stream->AudioSampleRate = InputFormat->nSamplesPerSec;
+        Stream->NextSampleTime = 0;
 
         Assert(ENCODER_AUDIO_BUFFER_COUNT <= 64);
         atomic_init(&Stream->AudioSampleAvailable, (1ULL << ENCODER_AUDIO_BUFFER_COUNT) - 1);
@@ -656,6 +658,57 @@ bail:
 void WrecEncoder_Stop(WrecEncoder* Encoder)
 {
     Encoder->Stopping = true;
+
+    // Fill gaps with silence to keep all streams synchronized in length
+    uint64_t MaxDuration = 0;
+    for (int s = 0; s < Encoder->StreamCount; s++)
+    {
+        if (Encoder->Streams[s].NextSampleTime > MaxDuration)
+        {
+            MaxDuration = Encoder->Streams[s].NextSampleTime;
+        }
+    }
+
+    if (MaxDuration > 0)
+    {
+        for (int s = 0; s < Encoder->StreamCount; s++)
+        {
+            WrecEncoderStream* Stream = &Encoder->Streams[s];
+            if (Stream->NextSampleTime < MaxDuration)
+            {
+                uint64_t GapTicks = MaxDuration - Stream->NextSampleTime;
+                uint32_t SampleRate = Stream->AudioSampleRate;
+                uint32_t FrameSize = Stream->AudioFrameSize;
+
+                uint32_t ChunkFrames = SampleRate / 10; // 100ms chunk
+                uint32_t ChunkBytes = ChunkFrames * FrameSize;
+                BYTE* Silence = (BYTE*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, ChunkBytes);
+                if (Silence)
+                {
+                    while (Stream->NextSampleTime < MaxDuration)
+                    {
+                        uint64_t RemainingTicks = MaxDuration - Stream->NextSampleTime;
+                        uint32_t FramesToWrite = ChunkFrames;
+                        uint64_t TicksToWrite = MFllMulDiv(FramesToWrite, MF_UNITS_PER_SECOND, SampleRate, 0);
+                        if (TicksToWrite > RemainingTicks)
+                        {
+                            TicksToWrite = RemainingTicks;
+                            FramesToWrite = (uint32_t)MFllMulDiv(TicksToWrite, SampleRate, MF_UNITS_PER_SECOND, 0);
+                        }
+
+                        if (FramesToWrite == 0)
+                        {
+                            break;
+                        }
+
+                        uint64_t AbsoluteTime = Encoder->StartTime + Stream->NextSampleTime;
+                        WrecEncoder_NewSamples(Encoder, s, Silence, FramesToWrite, AbsoluteTime);
+                    }
+                    HeapFree(GetProcessHeap(), 0, Silence);
+                }
+            }
+        }
+    }
 
     // 1. Drain resamplers
     for (int s = 0; s < Encoder->StreamCount; s++)
@@ -708,11 +761,13 @@ void WrecEncoder_Stop(WrecEncoder* Encoder)
 void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples, DWORD FrameCount, uint64_t Time)
 {
     WrecEncoderStream* Stream = &Encoder->Streams[StreamIdx];
-    if (!Stream->Active) return;
+    if (!Stream->Active && !Encoder->Stopping) return;
 
     Assert(Encoder->StartTime != (UINT64)-1);
 
     uint64_t RelTime = (Time > Encoder->StartTime) ? (Time - Encoder->StartTime) : 0;
+    uint64_t Duration = MFllMulDiv(FrameCount, MF_UNITS_PER_SECOND, Stream->AudioSampleRate, 0);
+    Stream->NextSampleTime = RelTime + Duration;
 
     // If in Mixed Mode, align this stream by inserting silence in case of a gap
     if (Encoder->Config->RecordMode == WREC_MODE_MIXED)
@@ -736,7 +791,7 @@ void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples
     IMFSample* AudioSample = Stream->AudioInputSample;
     IMFSample_AddBuffer(AudioSample, &Input.Buffer);
 
-    IMFSample_SetSampleDuration(AudioSample, MFllMulDiv(FrameCount, MF_UNITS_PER_SECOND, Stream->AudioSampleRate, 0));
+    IMFSample_SetSampleDuration(AudioSample, Duration);
     IMFSample_SetSampleTime(AudioSample, RelTime);
 
     IMFTransform_ProcessInput(Stream->Resampler, 0, AudioSample, 0);
@@ -801,6 +856,7 @@ static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVE
     MFCreateSample(&Stream->AudioInputSample);
     Stream->AudioFrameSize = Format->nBlockAlign;
     Stream->AudioSampleRate = Format->nSamplesPerSec;
+    Stream->NextSampleTime = 0;
 
     atomic_init(&Stream->AudioSampleAvailable, (1ULL << ENCODER_AUDIO_BUFFER_COUNT) - 1);
 

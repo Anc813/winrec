@@ -13,7 +13,7 @@
 typedef struct
 {
     WrecAudioCapture Capture;
-    WrecEncoder Encoder;
+    WrecEncoder* Encoder;
     int DeviceIndex;
     bool Recording;
 }
@@ -23,11 +23,16 @@ WrecConfig g_Config;
 static WrecDeviceList g_DeviceList;
 static WrecCaptureSlot g_Captures[MAX_CAPTURES];
 static int g_CaptureCount = 0;
-static WrecEncoder g_Encoder;
+static WrecEncoder* g_Encoder = NULL;
 bool g_Running = false;
 bool g_Recording = false;
 wchar_t g_MappingFileName[256] = {0};
 static WrecTray g_Tray;
+
+// Track background finalize threads
+static HANDLE g_FinalizeThreads[MAX_CAPTURES + 1];
+static int g_FinalizeThreadCount = 0;
+static CRITICAL_SECTION g_FinalizeLock;
 
 // COM Notification Client to monitor device plug/unplug events
 typedef struct
@@ -122,6 +127,89 @@ static WrecNotificationClient g_NotificationClient =
     .References = 1
 };
 
+static void AddFinalizeThread(HANDLE Thread)
+{
+    EnterCriticalSection(&g_FinalizeLock);
+    if (g_FinalizeThreadCount < (int)ARRAYSIZE(g_FinalizeThreads))
+    {
+        g_FinalizeThreads[g_FinalizeThreadCount++] = Thread;
+    }
+    else
+    {
+        CloseHandle(Thread);
+    }
+    LeaveCriticalSection(&g_FinalizeLock);
+}
+
+static void WaitForFinalizeThreads(void)
+{
+    EnterCriticalSection(&g_FinalizeLock);
+    for (int i = 0; i < g_FinalizeThreadCount; i++)
+    {
+        WaitForSingleObject(g_FinalizeThreads[i], INFINITE);
+        CloseHandle(g_FinalizeThreads[i]);
+    }
+    g_FinalizeThreadCount = 0;
+    LeaveCriticalSection(&g_FinalizeLock);
+}
+
+typedef struct {
+    WrecEncoder* Encoder;
+} FinalizeThreadArg;
+
+static DWORD CALLBACK FinalizeEncoderThread(LPVOID Arg)
+{
+    FinalizeThreadArg* threadArg = (FinalizeThreadArg*)Arg;
+    WrecEncoder* Encoder = threadArg->Encoder;
+    HeapFree(GetProcessHeap(), 0, threadArg);
+
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    WrecEncoder_Stop(Encoder);
+    CoUninitialize();
+
+    HeapFree(GetProcessHeap(), 0, Encoder);
+    return 0;
+}
+
+static void StartFinalizeEncoder(WrecEncoder* Encoder)
+{
+    if (!Encoder) return;
+    FinalizeThreadArg* arg = (FinalizeThreadArg*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(FinalizeThreadArg));
+    if (arg)
+    {
+        arg->Encoder = Encoder;
+        HANDLE Thread = CreateThread(NULL, 0, &FinalizeEncoderThread, arg, 0, NULL);
+        if (Thread)
+        {
+            AddFinalizeThread(Thread);
+        }
+        else
+        {
+            // Fallback if thread creation fails
+            WrecEncoder_Stop(Encoder);
+            HeapFree(GetProcessHeap(), 0, Encoder);
+            HeapFree(GetProcessHeap(), 0, arg);
+        }
+    }
+}
+
+static void StopAndDrainCaptureSlot(WrecCaptureSlot* Slot, WrecEncoder* Encoder, int StreamIdx)
+{
+    if (!Slot->Recording) return;
+    WrecAudioCapture_Stop(&Slot->Capture);
+
+    AudioData Data;
+    while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
+    {
+        if (Encoder->StartTime == (UINT64)-1)
+        {
+            Encoder->StartTime = Data.Time;
+        }
+        WrecEncoder_NewSamples(Encoder, StreamIdx, Data.Samples, (DWORD)Data.Count, Data.Time);
+        WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
+    }
+}
+
 static void GenerateFileName(LPWSTR Buffer, size_t MaxLen, const SYSTEMTIME* st, int Index)
 {
     _snwprintf_s(Buffer, MaxLen, _TRUNCATE, L"winrec_%04d%02d%02d_%02d%02d%02d_%d.m4a",
@@ -201,7 +289,9 @@ bool StartRecording(void)
             WrecCaptureSlot* Slot = &g_Captures[i];
             WrecDeviceInfo* Info = &g_DeviceList.Devices[Slot->DeviceIndex];
 
-            WrecEncoder_Init(&Slot->Encoder);
+            Slot->Encoder = (WrecEncoder*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WrecEncoder));
+            if (!Slot->Encoder) continue;
+            WrecEncoder_Init(Slot->Encoder);
 
             wchar_t FileName[256];
             GenerateFileName(FileName, ARRAYSIZE(FileName), &st, i);
@@ -213,11 +303,13 @@ bool StartRecording(void)
                 .Config = &g_Config,
             };
 
-            if (!WrecEncoder_Start(&Slot->Encoder, FileName, &EncConfig))
+            if (!WrecEncoder_Start(Slot->Encoder, FileName, &EncConfig))
             {
                 OutputDebugStringW(L"WREC: Failed to start separate encoder\n");
                 WrecAudioCapture_Stop(&Slot->Capture);
                 Slot->Recording = false;
+                HeapFree(GetProcessHeap(), 0, Slot->Encoder);
+                Slot->Encoder = NULL;
                 continue;
             }
 
@@ -272,7 +364,13 @@ bool StartRecording(void)
         }
 
         // 3. Configure shared encoder
-        WrecEncoder_Init(&g_Encoder);
+        g_Encoder = (WrecEncoder*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WrecEncoder));
+        if (!g_Encoder)
+        {
+            if (f) fclose(f);
+            return false;
+        }
+        WrecEncoder_Init(g_Encoder);
 
         WrecEncoderConfig EncConfig =
         {
@@ -300,7 +398,7 @@ bool StartRecording(void)
         if (f) fclose(f);
 
         // 4. Start shared encoder
-        if (!WrecEncoder_Start(&g_Encoder, FileName, &EncConfig))
+        if (!WrecEncoder_Start(g_Encoder, FileName, &EncConfig))
         {
             OutputDebugStringW(L"WREC: Failed to start shared encoder\n");
             for (int i = 0; i < g_CaptureCount; i++)
@@ -309,6 +407,8 @@ bool StartRecording(void)
                 g_Captures[i].Recording = false;
             }
             g_CaptureCount = 0;
+            HeapFree(GetProcessHeap(), 0, g_Encoder);
+            g_Encoder = NULL;
             return false;
         }
 
@@ -328,29 +428,31 @@ void StopRecording(void)
 
     if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
-        for (int i = 0; i < g_CaptureCount; i++)
+        for (int i = 0; i < MAX_CAPTURES; i++)
         {
             WrecCaptureSlot* Slot = &g_Captures[i];
             if (Slot->Recording)
             {
-                WrecEncoder_Stop(&Slot->Encoder);
-                WrecAudioCapture_Stop(&Slot->Capture);
+                StopAndDrainCaptureSlot(Slot, Slot->Encoder, 0);
+                StartFinalizeEncoder(Slot->Encoder);
+                Slot->Encoder = NULL;
                 Slot->Recording = false;
             }
         }
     }
     else
     {
-        WrecEncoder_Stop(&g_Encoder);
-        for (int i = 0; i < g_CaptureCount; i++)
+        for (int i = 0; i < MAX_CAPTURES; i++)
         {
             WrecCaptureSlot* Slot = &g_Captures[i];
             if (Slot->Recording)
             {
-                WrecAudioCapture_Stop(&Slot->Capture);
+                StopAndDrainCaptureSlot(Slot, g_Encoder, i);
                 Slot->Recording = false;
             }
         }
+        StartFinalizeEncoder(g_Encoder);
+        g_Encoder = NULL;
     }
 
     g_CaptureCount = 0;
@@ -368,7 +470,7 @@ void OnDeviceChange(void)
     WrecDeviceList_Refresh(&g_DeviceList);
 
     // 1. Stop recording for slots whose devices are no longer active
-    for (int i = 0; i < g_CaptureCount; i++)
+    for (int i = 0; i < MAX_CAPTURES; i++)
     {
         WrecCaptureSlot* Slot = &g_Captures[i];
         if (!Slot->Recording) continue;
@@ -389,17 +491,18 @@ void OnDeviceChange(void)
             _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Device disconnected, stopping record: '%s'\n", Slot->Capture.DeviceId);
             OutputDebugStringW(msg);
 
-            WrecAudioCapture_Stop(&Slot->Capture);
-            Slot->Recording = false;
-
             if (g_Config.RecordMode == WREC_MODE_SEPARATE)
             {
-                WrecEncoder_Stop(&Slot->Encoder);
+                StopAndDrainCaptureSlot(Slot, Slot->Encoder, 0);
+                StartFinalizeEncoder(Slot->Encoder);
+                Slot->Encoder = NULL;
             }
             else
             {
-                g_Encoder.Streams[i].Active = false;
+                StopAndDrainCaptureSlot(Slot, g_Encoder, i);
+                g_Encoder->Streams[i].Active = false;
             }
+            Slot->Recording = false;
         }
     }
 
@@ -455,7 +558,13 @@ void OnDeviceChange(void)
 
             if (g_Config.RecordMode == WREC_MODE_SEPARATE)
             {
-                WrecEncoder_Init(&Slot->Encoder);
+                Slot->Encoder = (WrecEncoder*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WrecEncoder));
+                if (!Slot->Encoder)
+                {
+                    WrecAudioCapture_Stop(&Slot->Capture);
+                    continue;
+                }
+                WrecEncoder_Init(Slot->Encoder);
 
                 wchar_t FileName[256];
                 SYSTEMTIME st;
@@ -469,9 +578,11 @@ void OnDeviceChange(void)
                     .Config = &g_Config,
                 };
 
-                if (!WrecEncoder_Start(&Slot->Encoder, FileName, &EncConfig))
+                if (!WrecEncoder_Start(Slot->Encoder, FileName, &EncConfig))
                 {
                     WrecAudioCapture_Stop(&Slot->Capture);
+                    HeapFree(GetProcessHeap(), 0, Slot->Encoder);
+                    Slot->Encoder = NULL;
                     continue;
                 }
 
@@ -502,7 +613,7 @@ void OnDeviceChange(void)
             }
             else if (g_Config.RecordMode == WREC_MODE_MIXED)
             {
-                if (WrecEncoder_AddInputStream(&g_Encoder, EmptySlotIndex, Slot->Capture.Format))
+                if (WrecEncoder_AddInputStream(g_Encoder, EmptySlotIndex, Slot->Capture.Format))
                 {
                     if (g_MappingFileName[0])
                     {
@@ -550,7 +661,7 @@ static void ProcessAudioData(void)
 {
     if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
-        for (int i = 0; i < g_CaptureCount; i++)
+        for (int i = 0; i < MAX_CAPTURES; i++)
         {
             WrecCaptureSlot* Slot = &g_Captures[i];
             if (!Slot->Recording) continue;
@@ -558,19 +669,19 @@ static void ProcessAudioData(void)
             AudioData Data;
             while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
             {
-                if (Slot->Encoder.StartTime == (UINT64)-1)
+                if (Slot->Encoder->StartTime == (UINT64)-1)
                 {
-                    Slot->Encoder.StartTime = Data.Time;
+                    Slot->Encoder->StartTime = Data.Time;
                 }
 
-                WrecEncoder_NewSamples(&Slot->Encoder, 0, Data.Samples, (DWORD)Data.Count, Data.Time);
+                WrecEncoder_NewSamples(Slot->Encoder, 0, Data.Samples, (DWORD)Data.Count, Data.Time);
                 WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
             }
         }
     }
     else
     {
-        for (int i = 0; i < g_CaptureCount; i++)
+        for (int i = 0; i < MAX_CAPTURES; i++)
         {
             WrecCaptureSlot* Slot = &g_Captures[i];
             if (!Slot->Recording) continue;
@@ -578,12 +689,12 @@ static void ProcessAudioData(void)
             AudioData Data;
             while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
             {
-                if (g_Encoder.StartTime == (UINT64)-1)
+                if (g_Encoder->StartTime == (UINT64)-1)
                 {
-                    g_Encoder.StartTime = Data.Time;
+                    g_Encoder->StartTime = Data.Time;
                 }
 
-                WrecEncoder_NewSamples(&g_Encoder, i, Data.Samples, (DWORD)Data.Count, Data.Time);
+                WrecEncoder_NewSamples(g_Encoder, i, Data.Samples, (DWORD)Data.Count, Data.Time);
                 WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
             }
         }
@@ -596,6 +707,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     (void)lpCmdLine;
     (void)nCmdShow;
 
+    InitializeCriticalSection(&g_FinalizeLock);
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     MFStartup(MF_VERSION, MFSTARTUP_LITE);
 
@@ -606,6 +718,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     if (!WrecTray_Init(&g_Tray, hInstance))
     {
         OutputDebugStringW(L"WREC: Failed to initialize tray icon\n");
+        DeleteCriticalSection(&g_FinalizeLock);
         return 1;
     }
     WrecTray_Show(&g_Tray);
@@ -635,6 +748,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     }
 
     StopRecording();
+    WaitForFinalizeThreads();
+    DeleteCriticalSection(&g_FinalizeLock);
     WrecTray_Free(&g_Tray);
     IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(g_DeviceList.Enumerator, (IMMNotificationClient*)&g_NotificationClient);
     WrecDeviceList_Free(&g_DeviceList);

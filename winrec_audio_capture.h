@@ -69,8 +69,30 @@ static DWORD CALLBACK WrecAudioCapture__Thread(LPVOID Arg)
         UINT64 Position = 0;
         UINT64 Timestamp = 0;
 
-        while (SUCCEEDED(IAudioCaptureClient_GetBuffer(CaptureClient, &Buffer, &Frames, &Flags, &Position, &Timestamp)) && Frames != 0)
+        bool DeviceError = false;
+        for (;;)
         {
+            BYTE* Buffer = NULL;
+            DWORD Flags = 0;
+            UINT32 Frames = 0;
+            UINT64 Position = 0;
+            UINT64 Timestamp = 0;
+
+            HRESULT hr = IAudioCaptureClient_GetBuffer(CaptureClient, &Buffer, &Frames, &Flags, &Position, &Timestamp);
+            if (FAILED(hr))
+            {
+                if (hr == AUDCLNT_E_DEVICE_INVALIDATED || hr == AUDCLNT_E_SERVICE_NOT_RUNNING || hr == AUDCLNT_E_RESOURCES_INVALIDATED)
+                {
+                    DeviceError = true;
+                }
+                break;
+            }
+
+            if (Frames == 0)
+            {
+                break;
+            }
+
             uint32_t BufferAvailable = BufferSize - (BufferWrite - atomic_load_explicit(&Capture->BufferRead, memory_order_relaxed));
             uint32_t WriteSize = sizeof(Frames) + sizeof(Position) + sizeof(Timestamp) + Frames * BytesPerFrame;
 
@@ -95,10 +117,11 @@ static DWORD CALLBACK WrecAudioCapture__Thread(LPVOID Arg)
             }
 
             IAudioCaptureClient_ReleaseBuffer(CaptureClient, Frames);
-            Buffer = NULL;
-            Frames = 0;
-            Position = 0;
-            Timestamp = 0;
+        }
+
+        if (DeviceError)
+        {
+            break;
         }
     }
 
