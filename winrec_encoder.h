@@ -467,9 +467,13 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
 
     // 1. Create Sink Writer
     IMFAttributes* Attributes;
-    MFCreateAttributes(&Attributes, 2);
+    MFCreateAttributes(&Attributes, 4);
     IMFAttributes_SetUINT32(Attributes, &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     IMFAttributes_SetUINT32(Attributes, &MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
+    if (Config->Config->FragmentedOutput)
+    {
+        IMFAttributes_SetGUID(Attributes, &MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_FMPEG4);
+    }
 
     hr = MFCreateSinkWriterFromURL(FileName, NULL, Attributes, &Writer);
     IMFAttributes_Release(Attributes);
