@@ -26,6 +26,7 @@ static int g_CaptureCount = 0;
 static WrecEncoder* g_Encoder = NULL;
 bool g_Running = false;
 bool g_Recording = false;
+ULONGLONG g_StartTick = 0;
 wchar_t g_MappingFileName[256] = {0};
 static WrecTray g_Tray;
 
@@ -426,7 +427,9 @@ bool StartRecording(void)
     }
 
     g_Recording = true;
-    WrecTray_UpdateTooltip(&g_Tray, L"winrec (Recording...)");
+    g_StartTick = GetTickCount64();
+    SetTimer(g_Tray.Window, 1002, 1000, NULL);
+    WrecTray_UpdateTooltip(&g_Tray, L"winrec (Recording: 00:00:00)");
     return true;
 }
 
@@ -463,6 +466,7 @@ void StopRecording(void)
         g_Encoder = NULL;
     }
 
+    KillTimer(g_Tray.Window, 1002);
     g_CaptureCount = 0;
     g_Recording = false;
     g_MappingFileName[0] = L'\0';

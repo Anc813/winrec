@@ -74,6 +74,26 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             KillTimer(hWnd, 1001);
             OnDeviceChange();
         }
+        else if (wParam == 1002)
+        {
+            if (g_Recording)
+            {
+                ULONGLONG ElapsedMs = GetTickCount64() - g_StartTick;
+                ULONGLONG TotalSecs = ElapsedMs / 1000;
+                ULONGLONG Hours = TotalSecs / 3600;
+                ULONGLONG Mins = (TotalSecs % 3600) / 60;
+                ULONGLONG Secs = TotalSecs % 60;
+
+                wchar_t TooltipText[128];
+                _snwprintf_s(TooltipText, ARRAYSIZE(TooltipText), _TRUNCATE,
+                    L"winrec (Recording: %02llu:%02llu:%02llu)", Hours, Mins, Secs);
+                WrecTray_UpdateTooltip(Tray, TooltipText);
+            }
+            else
+            {
+                KillTimer(hWnd, 1002);
+            }
+        }
         break;
 
     case WM_COMMAND:
