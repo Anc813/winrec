@@ -62,4 +62,10 @@ bool StartRecording(void);
 void StopRecording(void);
 void OnDeviceChange(void);
 
+void WrecDebugLog(const wchar_t* Msg);
+#ifdef OutputDebugStringW
+#undef OutputDebugStringW
+#endif
+#define OutputDebugStringW(msg) WrecDebugLog(msg)
+
 #define WM_WREC_DEVICE_CHANGE (WM_USER + 2)

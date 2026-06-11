@@ -9,6 +9,14 @@ typedef enum
 }
 WrecAudioCodec;
 
+typedef enum
+{
+    WREC_MODE_SEPARATE,
+    WREC_MODE_MULTITRACK,
+    WREC_MODE_MIXED
+}
+WrecRecordMode;
+
 typedef struct
 {
     WrecAudioCodec AudioCodec;
@@ -18,7 +26,7 @@ typedef struct
     DWORD MaxRecordSeconds;
     DWORD MaxFileSizeMB;
     bool FragmentedOutput;
-    bool SeparateFiles; // If true, records each device to its own M4A file (useful for debugging)
+    WrecRecordMode RecordMode;
 }
 WrecConfig;
 
@@ -31,5 +39,7 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->MaxRecordSeconds = 0;
     Config->MaxFileSizeMB = 0;
     Config->FragmentedOutput = true;
-    Config->SeparateFiles = true;
+    Config->RecordMode = WREC_MODE_MIXED;
 }
+
+extern WrecConfig g_Config;

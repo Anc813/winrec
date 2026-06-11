@@ -20,3 +20,8 @@ x64/
 *.sdf
 *.opensdf
 .idea/
+mixed/
+multitrack/
+*.m4a
+*_devices.txt
+winrec_debug.log

@@ -19,10 +19,11 @@ typedef struct
 }
 WrecCaptureSlot;
 
-static WrecConfig g_Config;
+WrecConfig g_Config;
 static WrecDeviceList g_DeviceList;
 static WrecCaptureSlot g_Captures[MAX_CAPTURES];
 static int g_CaptureCount = 0;
+static WrecEncoder g_Encoder;
 bool g_Running = false;
 bool g_Recording = false;
 wchar_t g_MappingFileName[256] = {0};
@@ -138,20 +139,10 @@ bool StartRecording(void)
     SYSTEMTIME st;
     GetLocalTime(&st);
 
-    _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
-        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-
-    FILE* f = NULL;
-    _wfopen_s(&f, g_MappingFileName, L"w, ccs=UTF-8");
-
-    // NOTE: This records each audio device to a separate M4A file.
-    // This separate-file mode is highly useful for debugging audio capture issues.
-    // In the future, if multiplexing into a single file is implemented, we can use 
-    // g_Config.SeparateFiles to toggle between separate-files debug mode and single-file mode.
+    // Initialize all captures first
     for (DWORD i = 0; i < g_DeviceList.Count && g_CaptureCount < MAX_CAPTURES; i++)
     {
         WrecDeviceInfo* Info = &g_DeviceList.Devices[i];
-
         WrecCaptureSlot* Slot = &g_Captures[g_CaptureCount];
         ZeroMemory(Slot, sizeof(*Slot));
         Slot->DeviceIndex = i;
@@ -176,56 +167,154 @@ bool StartRecording(void)
             }
         }
 
-        if (!ok)
+        if (ok)
         {
-            OutputDebugStringW(L"WREC: Failed to start capture for device\n");
-            continue;
+            Slot->Recording = true;
+            g_CaptureCount++;
         }
-
-        WrecEncoder_Init(&Slot->Encoder);
-
-        wchar_t FileName[256];
-        GenerateFileName(FileName, ARRAYSIZE(FileName), &st, g_CaptureCount);
-
-        WrecEncoderConfig EncConfig =
+        else
         {
-            .AudioFormat = Slot->Capture.Format,
-            .Config = &g_Config,
-        };
-
-        if (!WrecEncoder_Start(&Slot->Encoder, FileName, &EncConfig))
-        {
-            OutputDebugStringW(L"WREC: Failed to start encoder\n");
-            WrecAudioCapture_Stop(&Slot->Capture);
-            continue;
+            wchar_t msg[512];
+            _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Failed to start capture for device: '%s'\n", Info->Name);
+            OutputDebugStringW(msg);
         }
-
-        if (f)
-        {
-            fwprintf(f, L"File: %s\n", FileName);
-            fwprintf(f, L"Device Name: %s\n", Info->Name);
-            fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
-            fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
-            fwprintf(f, L"----------------------------------------\n\n");
-        }
-
-        Slot->Recording = true;
-        g_CaptureCount++;
-
-        wchar_t msg[512];
-        _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Recording '%s' to %s\n", Info->Name, FileName);
-        OutputDebugStringW(msg);
-    }
-
-    if (f)
-    {
-        fclose(f);
     }
 
     if (g_CaptureCount == 0)
     {
         OutputDebugStringW(L"WREC: No devices to record\n");
         return false;
+    }
+
+    if (g_Config.RecordMode == WREC_MODE_SEPARATE)
+    {
+        // 1. Create mapping file in the root directory
+        _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+
+        FILE* f = NULL;
+        _wfopen_s(&f, g_MappingFileName, L"w, ccs=UTF-8");
+
+        // 2. Start separate encoder for each slot
+        for (int i = 0; i < g_CaptureCount; i++)
+        {
+            WrecCaptureSlot* Slot = &g_Captures[i];
+            WrecDeviceInfo* Info = &g_DeviceList.Devices[Slot->DeviceIndex];
+
+            WrecEncoder_Init(&Slot->Encoder);
+
+            wchar_t FileName[256];
+            GenerateFileName(FileName, ARRAYSIZE(FileName), &st, i);
+
+            WrecEncoderConfig EncConfig =
+            {
+                .AudioFormats = { Slot->Capture.Format },
+                .StreamCount = 1,
+                .Config = &g_Config,
+            };
+
+            if (!WrecEncoder_Start(&Slot->Encoder, FileName, &EncConfig))
+            {
+                OutputDebugStringW(L"WREC: Failed to start separate encoder\n");
+                WrecAudioCapture_Stop(&Slot->Capture);
+                Slot->Recording = false;
+                continue;
+            }
+
+            if (f)
+            {
+                fwprintf(f, L"File: %s\n", FileName);
+                fwprintf(f, L"Device Name: %s\n", Info->Name);
+                fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
+                fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                fwprintf(f, L"----------------------------------------\n\n");
+            }
+
+            wchar_t msg[512];
+            _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Recording '%s' to separate file %s\n", Info->Name, FileName);
+            OutputDebugStringW(msg);
+        }
+
+        if (f) fclose(f);
+    }
+    else
+    {
+        // 1. Determine directory and filenames
+        wchar_t TargetDir[64];
+        wchar_t FileName[256];
+        if (g_Config.RecordMode == WREC_MODE_MIXED)
+        {
+            wcscpy_s(TargetDir, ARRAYSIZE(TargetDir), L"mixed");
+            CreateDirectoryW(TargetDir, NULL);
+            _snwprintf_s(FileName, ARRAYSIZE(FileName), _TRUNCATE, L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        }
+        else
+        {
+            wcscpy_s(TargetDir, ARRAYSIZE(TargetDir), L"multitrack");
+            CreateDirectoryW(TargetDir, NULL);
+            _snwprintf_s(FileName, ARRAYSIZE(FileName), _TRUNCATE, L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        }
+
+        // 2. Open devices.txt mapping file
+        FILE* f = NULL;
+        _wfopen_s(&f, g_MappingFileName, L"w, ccs=UTF-8");
+        if (f)
+        {
+            fwprintf(f, L"Output File: %s\n", FileName);
+            fwprintf(f, L"Record Mode: %s\n", g_Config.RecordMode == WREC_MODE_MIXED ? L"Mixed Stereo" : L"Multitrack");
+            fwprintf(f, L"========================================\n\n");
+        }
+
+        // 3. Configure shared encoder
+        WrecEncoder_Init(&g_Encoder);
+
+        WrecEncoderConfig EncConfig =
+        {
+            .StreamCount = g_CaptureCount,
+            .Config = &g_Config,
+        };
+
+        for (int i = 0; i < g_CaptureCount; i++)
+        {
+            WrecCaptureSlot* Slot = &g_Captures[i];
+            WrecDeviceInfo* Info = &g_DeviceList.Devices[Slot->DeviceIndex];
+
+            EncConfig.AudioFormats[i] = Slot->Capture.Format;
+
+            if (f)
+            {
+                fwprintf(f, L"Stream Index: %d\n", i);
+                fwprintf(f, L"Device Name: %s\n", Info->Name);
+                fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
+                fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                fwprintf(f, L"----------------------------------------\n\n");
+            }
+        }
+
+        if (f) fclose(f);
+
+        // 4. Start shared encoder
+        if (!WrecEncoder_Start(&g_Encoder, FileName, &EncConfig))
+        {
+            OutputDebugStringW(L"WREC: Failed to start shared encoder\n");
+            for (int i = 0; i < g_CaptureCount; i++)
+            {
+                WrecAudioCapture_Stop(&g_Captures[i].Capture);
+                g_Captures[i].Recording = false;
+            }
+            g_CaptureCount = 0;
+            return false;
+        }
+
+        wchar_t msg[512];
+        _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Started shared recording to %s\n", FileName);
+        OutputDebugStringW(msg);
     }
 
     g_Recording = true;
@@ -237,14 +326,30 @@ void StopRecording(void)
 {
     if (!g_Recording) return;
 
-    for (int i = 0; i < g_CaptureCount; i++)
+    if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
-        WrecCaptureSlot* Slot = &g_Captures[i];
-        if (Slot->Recording)
+        for (int i = 0; i < g_CaptureCount; i++)
         {
-            WrecEncoder_Stop(&Slot->Encoder);
-            WrecAudioCapture_Stop(&Slot->Capture);
-            Slot->Recording = false;
+            WrecCaptureSlot* Slot = &g_Captures[i];
+            if (Slot->Recording)
+            {
+                WrecEncoder_Stop(&Slot->Encoder);
+                WrecAudioCapture_Stop(&Slot->Capture);
+                Slot->Recording = false;
+            }
+        }
+    }
+    else
+    {
+        WrecEncoder_Stop(&g_Encoder);
+        for (int i = 0; i < g_CaptureCount; i++)
+        {
+            WrecCaptureSlot* Slot = &g_Captures[i];
+            if (Slot->Recording)
+            {
+                WrecAudioCapture_Stop(&Slot->Capture);
+                Slot->Recording = false;
+            }
         }
     }
 
@@ -284,9 +389,17 @@ void OnDeviceChange(void)
             _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Device disconnected, stopping record: '%s'\n", Slot->Capture.DeviceId);
             OutputDebugStringW(msg);
 
-            WrecEncoder_Stop(&Slot->Encoder);
             WrecAudioCapture_Stop(&Slot->Capture);
             Slot->Recording = false;
+
+            if (g_Config.RecordMode == WREC_MODE_SEPARATE)
+            {
+                WrecEncoder_Stop(&Slot->Encoder);
+            }
+            else
+            {
+                g_Encoder.Streams[i].Active = false;
+            }
         }
     }
 
@@ -340,70 +453,139 @@ void OnDeviceChange(void)
 
             if (!ok) continue;
 
-            WrecEncoder_Init(&Slot->Encoder);
-
-            wchar_t FileName[256];
-            SYSTEMTIME st;
-            GetLocalTime(&st);
-            GenerateFileName(FileName, ARRAYSIZE(FileName), &st, EmptySlotIndex);
-
-            WrecEncoderConfig EncConfig =
+            if (g_Config.RecordMode == WREC_MODE_SEPARATE)
             {
-                .AudioFormat = Slot->Capture.Format,
-                .Config = &g_Config,
-            };
+                WrecEncoder_Init(&Slot->Encoder);
 
-            if (!WrecEncoder_Start(&Slot->Encoder, FileName, &EncConfig))
-            {
-                WrecAudioCapture_Stop(&Slot->Capture);
-                continue;
-            }
+                wchar_t FileName[256];
+                SYSTEMTIME st;
+                GetLocalTime(&st);
+                GenerateFileName(FileName, ARRAYSIZE(FileName), &st, EmptySlotIndex);
 
-            if (g_MappingFileName[0])
-            {
-                FILE* f = NULL;
-                _wfopen_s(&f, g_MappingFileName, L"a, ccs=UTF-8");
-                if (f)
+                WrecEncoderConfig EncConfig =
                 {
-                    fwprintf(f, L"File: %s\n", FileName);
-                    fwprintf(f, L"Device Name: %s\n", Info->Name);
-                    fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
-                    fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
-                    fwprintf(f, L"----------------------------------------\n\n");
-                    fclose(f);
+                    .AudioFormats = { Slot->Capture.Format },
+                    .StreamCount = 1,
+                    .Config = &g_Config,
+                };
+
+                if (!WrecEncoder_Start(&Slot->Encoder, FileName, &EncConfig))
+                {
+                    WrecAudioCapture_Stop(&Slot->Capture);
+                    continue;
+                }
+
+                if (g_MappingFileName[0])
+                {
+                    FILE* f = NULL;
+                    _wfopen_s(&f, g_MappingFileName, L"a, ccs=UTF-8");
+                    if (f)
+                    {
+                        fwprintf(f, L"File: %s\n", FileName);
+                        fwprintf(f, L"Device Name: %s\n", Info->Name);
+                        fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
+                        fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                        fwprintf(f, L"----------------------------------------\n\n");
+                        fclose(f);
+                    }
+                }
+
+                Slot->Recording = true;
+                if (EmptySlotIndex >= g_CaptureCount)
+                {
+                    g_CaptureCount = EmptySlotIndex + 1;
+                }
+
+                wchar_t msg[512];
+                _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: New device connected, starting record: '%s' to %s\n", Info->Name, FileName);
+                OutputDebugStringW(msg);
+            }
+            else if (g_Config.RecordMode == WREC_MODE_MIXED)
+            {
+                if (WrecEncoder_AddInputStream(&g_Encoder, EmptySlotIndex, Slot->Capture.Format))
+                {
+                    if (g_MappingFileName[0])
+                    {
+                        FILE* f = NULL;
+                        _wfopen_s(&f, g_MappingFileName, L"a, ccs=UTF-8");
+                        if (f)
+                        {
+                            fwprintf(f, L"Stream Index: %d (Dynamically Added)\n", EmptySlotIndex);
+                            fwprintf(f, L"Device Name: %s\n", Info->Name);
+                            fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
+                            fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                            fwprintf(f, L"----------------------------------------\n\n");
+                            fclose(f);
+                        }
+                    }
+
+                    Slot->Recording = true;
+                    if (EmptySlotIndex >= g_CaptureCount)
+                    {
+                        g_CaptureCount = EmptySlotIndex + 1;
+                    }
+
+                    wchar_t msg[512];
+                    _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: New device connected, adding to mix: '%s'\n", Info->Name);
+                    OutputDebugStringW(msg);
+                }
+                else
+                {
+                    WrecAudioCapture_Stop(&Slot->Capture);
+                    OutputDebugStringW(L"WREC: Failed to add new input stream to encoder\n");
                 }
             }
-
-            Slot->Recording = true;
-            if (EmptySlotIndex >= g_CaptureCount)
+            else // WREC_MODE_MULTITRACK
             {
-                g_CaptureCount = EmptySlotIndex + 1;
+                WrecAudioCapture_Stop(&Slot->Capture);
+                wchar_t msg[512];
+                _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Dynamic connection of device '%s' ignored (not supported in Multitrack mode)\n", Info->Name);
+                OutputDebugStringW(msg);
             }
-
-            wchar_t msg[512];
-            _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: New device connected, starting record: '%s' to %s\n", Info->Name, FileName);
-            OutputDebugStringW(msg);
         }
     }
 }
 
 static void ProcessAudioData(void)
 {
-    for (int i = 0; i < g_CaptureCount; i++)
+    if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
-        WrecCaptureSlot* Slot = &g_Captures[i];
-        if (!Slot->Recording) continue;
-
-        AudioData Data;
-        while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
+        for (int i = 0; i < g_CaptureCount; i++)
         {
-            if (Slot->Encoder.StartTime == 0)
-            {
-                Slot->Encoder.StartTime = Data.Time;
-            }
+            WrecCaptureSlot* Slot = &g_Captures[i];
+            if (!Slot->Recording) continue;
 
-            WrecEncoder_NewSamples(&Slot->Encoder, Data.Samples, (DWORD)Data.Count, Data.Time);
-            WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
+            AudioData Data;
+            while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
+            {
+                if (Slot->Encoder.StartTime == 0)
+                {
+                    Slot->Encoder.StartTime = Data.Time;
+                }
+
+                WrecEncoder_NewSamples(&Slot->Encoder, 0, Data.Samples, (DWORD)Data.Count, Data.Time);
+                WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
+            }
+        }
+    }
+    else
+    {
+        for (int i = 0; i < g_CaptureCount; i++)
+        {
+            WrecCaptureSlot* Slot = &g_Captures[i];
+            if (!Slot->Recording) continue;
+
+            AudioData Data;
+            while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
+            {
+                if (g_Encoder.StartTime == 0)
+                {
+                    g_Encoder.StartTime = Data.Time;
+                }
+
+                WrecEncoder_NewSamples(&g_Encoder, i, Data.Samples, (DWORD)Data.Count, Data.Time);
+                WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
+            }
         }
     }
 }
@@ -460,4 +642,22 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     CoUninitialize();
 
     return 0;
+}
+
+void WrecDebugLog(const wchar_t* Msg)
+{
+#undef OutputDebugStringW
+    OutputDebugStringW(Msg);
+#define OutputDebugStringW(msg) WrecDebugLog(msg)
+
+    FILE* f = NULL;
+    _wfopen_s(&f, L"winrec_debug.log", L"a, ccs=UTF-8");
+    if (f)
+    {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        fwprintf(f, L"[%04d-%02d-%02d %02d:%02d:%02d.%03d] %s",
+            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, Msg);
+        fclose(f);
+    }
 }
