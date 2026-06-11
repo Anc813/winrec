@@ -183,6 +183,9 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
         case 15: // Toggle auto-start with Windows
             SetAutoStart(!IsAutoStartEnabled());
             break;
+        case 16: // Open Mixed Records Folder
+            ShellExecuteW(NULL, L"open", L"mixed", NULL, NULL, SW_SHOWNORMAL);
+            break;
         case 3: // Exit
             g_Running = false;
             break;
@@ -250,6 +253,8 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 14, L"Auto-start recording on launch");
     AppendMenuW(Tray->Menu, MF_STRING, 15, L"Start winrec with Windows");
+    AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Mixed Records Folder");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 
