@@ -299,6 +299,7 @@ bool StartRecording(void)
             WrecEncoderConfig EncConfig =
             {
                 .AudioFormats = { Slot->Capture.Format },
+                .IsLoopback = { Slot->Capture.IsLoopback },
                 .StreamCount = 1,
                 .Config = &g_Config,
             };
@@ -334,7 +335,7 @@ bool StartRecording(void)
         // 1. Determine directory and filenames
         wchar_t TargetDir[64];
         wchar_t FileName[256];
-        if (g_Config.RecordMode == WREC_MODE_MIXED)
+        if (g_Config.RecordMode == WREC_MODE_MIXED || g_Config.RecordMode == WREC_MODE_MIXED_SPLIT)
         {
             wcscpy_s(TargetDir, ARRAYSIZE(TargetDir), L"mixed");
             CreateDirectoryW(TargetDir, NULL);
@@ -359,7 +360,11 @@ bool StartRecording(void)
         if (f)
         {
             fwprintf(f, L"Output File: %s\n", FileName);
-            fwprintf(f, L"Record Mode: %s\n", g_Config.RecordMode == WREC_MODE_MIXED ? L"Mixed Stereo" : L"Multitrack");
+            LPCWSTR ModeStr = L"Unknown";
+            if (g_Config.RecordMode == WREC_MODE_MIXED) ModeStr = L"Mixed Stereo";
+            else if (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT) ModeStr = L"Mixed Split (Mic L / System R)";
+            else if (g_Config.RecordMode == WREC_MODE_MULTITRACK) ModeStr = L"Multitrack";
+            fwprintf(f, L"Record Mode: %s\n", ModeStr);
             fwprintf(f, L"========================================\n\n");
         }
 
@@ -384,6 +389,7 @@ bool StartRecording(void)
             WrecDeviceInfo* Info = &g_DeviceList.Devices[Slot->DeviceIndex];
 
             EncConfig.AudioFormats[i] = Slot->Capture.Format;
+            EncConfig.IsLoopback[i] = Slot->Capture.IsLoopback;
 
             if (f)
             {
@@ -611,9 +617,9 @@ void OnDeviceChange(void)
                 _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: New device connected, starting record: '%s' to %s\n", Info->Name, FileName);
                 OutputDebugStringW(msg);
             }
-            else if (g_Config.RecordMode == WREC_MODE_MIXED)
+            else if (g_Config.RecordMode == WREC_MODE_MIXED || g_Config.RecordMode == WREC_MODE_MIXED_SPLIT)
             {
-                if (WrecEncoder_AddInputStream(g_Encoder, EmptySlotIndex, Slot->Capture.Format))
+                if (WrecEncoder_AddInputStream(g_Encoder, EmptySlotIndex, Slot->Capture.Format, Slot->Capture.IsLoopback))
                 {
                     if (g_MappingFileName[0])
                     {

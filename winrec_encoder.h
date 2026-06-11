@@ -105,6 +105,7 @@ typedef struct
     uint64_t MixerReadPtr;          // In short samples
     uint64_t MixerSamplesWritten;   // Total short samples written to this queue
     bool Active;
+    bool IsLoopback;
 }
 WrecEncoderStream;
 
@@ -128,6 +129,7 @@ WrecEncoder;
 typedef struct
 {
     WAVEFORMATEX* AudioFormats[MAX_STREAMS];
+    bool IsLoopback[MAX_STREAMS];
     int StreamCount;
     WrecConfig* Config;
 }
@@ -137,7 +139,7 @@ static void WrecEncoder_Init(WrecEncoder* Encoder);
 static bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderConfig* Config);
 static void WrecEncoder_Stop(WrecEncoder* Encoder);
 static void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples, DWORD FrameCount, uint64_t Time);
-static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVEFORMATEX* Format);
+static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVEFORMATEX* Format, bool IsLoopback);
 
 #include <mferror.h>
 
@@ -364,22 +366,65 @@ static void WrecEncoder__MixAndWrite(WrecEncoder* Encoder)
     }
     short* MixedBuffer = Encoder->MixerScratchBuffer;
 
-    for (uint32_t i = 0; i < CountToMix; i++)
+    if (Encoder->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
     {
-        int Sum = 0;
-        for (int s = 0; s < Encoder->StreamCount; s++)
+        uint32_t FrameCount = CountToMix / 2;
+        for (uint32_t f = 0; f < FrameCount; f++)
         {
-            WrecEncoderStream* Stream = &Encoder->Streams[s];
-            if (Stream->Active)
-            {
-                short val = Stream->MixerBuffer[(Stream->MixerReadPtr + i) % Stream->MixerBufferSize];
-                Sum += val;
-            }
-        }
+            uint32_t i_left = 2 * f;
+            uint32_t i_right = 2 * f + 1;
 
-        if (Sum > 32767) Sum = 32767;
-        if (Sum < -32768) Sum = -32768;
-        MixedBuffer[i] = (short)Sum;
+            int SumLeft = 0;
+            int SumRight = 0;
+
+            for (int s = 0; s < Encoder->StreamCount; s++)
+            {
+                WrecEncoderStream* Stream = &Encoder->Streams[s];
+                if (Stream->Active)
+                {
+                    short valL = Stream->MixerBuffer[(Stream->MixerReadPtr + i_left) % Stream->MixerBufferSize];
+                    short valR = Stream->MixerBuffer[(Stream->MixerReadPtr + i_right) % Stream->MixerBufferSize];
+                    int valMono = (valL + valR) / 2;
+
+                    if (Stream->IsLoopback)
+                    {
+                        SumRight += valMono;
+                    }
+                    else
+                    {
+                        SumLeft += valMono;
+                    }
+                }
+            }
+
+            if (SumLeft > 32767) SumLeft = 32767;
+            if (SumLeft < -32768) SumLeft = -32768;
+            MixedBuffer[i_left] = (short)SumLeft;
+
+            if (SumRight > 32767) SumRight = 32767;
+            if (SumRight < -32768) SumRight = -32768;
+            MixedBuffer[i_right] = (short)SumRight;
+        }
+    }
+    else
+    {
+        for (uint32_t i = 0; i < CountToMix; i++)
+        {
+            int Sum = 0;
+            for (int s = 0; s < Encoder->StreamCount; s++)
+            {
+                WrecEncoderStream* Stream = &Encoder->Streams[s];
+                if (Stream->Active)
+                {
+                    short val = Stream->MixerBuffer[(Stream->MixerReadPtr + i) % Stream->MixerBufferSize];
+                    Sum += val;
+                }
+            }
+
+            if (Sum > 32767) Sum = 32767;
+            if (Sum < -32768) Sum = -32768;
+            MixedBuffer[i] = (short)Sum;
+        }
     }
 
     IMFMediaBuffer* MediaBuffer;
@@ -396,8 +441,8 @@ static void WrecEncoder__MixAndWrite(WrecEncoder* Encoder)
     IMFSample_AddBuffer(Sample, MediaBuffer);
     IMFMediaBuffer_Release(MediaBuffer);
 
-    uint64_t Duration = MFllMulDiv(CountToMix / 2, MF_UNITS_PER_SECOND, 48000, 0);
-    uint64_t Time = MFllMulDiv(Encoder->MixerMixedSamples / 2, MF_UNITS_PER_SECOND, 48000, 0);
+    uint64_t Duration = MFllMulDiv(CountToMix / 2, MF_UNITS_PER_SECOND, Encoder->Config->AudioSamplerate, 0);
+    uint64_t Time = MFllMulDiv(Encoder->MixerMixedSamples / 2, MF_UNITS_PER_SECOND, Encoder->Config->AudioSamplerate, 0);
 
     IMFSample_SetSampleDuration(Sample, Duration);
     IMFSample_SetSampleTime(Sample, Time);
@@ -488,7 +533,7 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
     const GUID* Codec = (Config->Config->AudioCodec == WREC_AUDIO_AAC) ? &MFAudioFormat_AAC : &MFAudioFormat_FLAC;
 
     // 2. Configure Streams
-    if (Config->Config->RecordMode == WREC_MODE_MIXED)
+    if (Config->Config->RecordMode == WREC_MODE_MIXED || Config->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
     {
         // Mixed Mode: Add exactly one mixed stream to the Sink Writer
         int OutStreamIdx = -1;
@@ -566,8 +611,9 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
     {
         WrecEncoderStream* Stream = &Encoder->Streams[s];
         WAVEFORMATEX* InputFormat = Config->AudioFormats[s];
+        Stream->IsLoopback = Config->IsLoopback[s];
 
-        if (Config->Config->RecordMode == WREC_MODE_MIXED)
+        if (Config->Config->RecordMode == WREC_MODE_MIXED || Config->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
         {
             Stream->StreamIndex = -1; // Flag for mixing
         }
@@ -627,7 +673,7 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         atomic_init(&Stream->AudioSampleAvailable, (1ULL << ENCODER_AUDIO_BUFFER_COUNT) - 1);
 
         // Initialize Mixer Queue
-        if (Config->Config->RecordMode == WREC_MODE_MIXED)
+        if (Config->Config->RecordMode == WREC_MODE_MIXED || Config->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
         {
             // 1 second of stereo samples at configured sample rate
             Stream->MixerBufferSize = Config->Config->AudioSamplerate * Config->Config->AudioChannels;
@@ -728,7 +774,7 @@ void WrecEncoder_Stop(WrecEncoder* Encoder)
     }
 
     // 2. In Mixed Mode, flush the mixer queues
-    if (Encoder->Config->RecordMode == WREC_MODE_MIXED)
+    if (Encoder->Config->RecordMode == WREC_MODE_MIXED || Encoder->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
     {
         WrecEncoder__FlushMixer(Encoder);
     }
@@ -774,7 +820,7 @@ void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples
     Stream->NextSampleTime = RelTime + Duration;
 
     // If in Mixed Mode, align this stream by inserting silence in case of a gap
-    if (Encoder->Config->RecordMode == WREC_MODE_MIXED)
+    if (Encoder->Config->RecordMode == WREC_MODE_MIXED || Encoder->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
     {
         uint64_t TargetSampleOffset = MFllMulDiv(RelTime, Encoder->Config->AudioSamplerate, MF_UNITS_PER_SECOND, 0) * Encoder->Config->AudioChannels;
         if (TargetSampleOffset > Stream->MixerSamplesWritten)
@@ -804,7 +850,7 @@ void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples
     IMFSample_RemoveAllBuffers(AudioSample);
 }
 
-static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVEFORMATEX* Format)
+static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVEFORMATEX* Format, bool IsLoopback)
 {
     if (StreamIdx >= MAX_STREAMS) return false;
     WrecEncoderStream* Stream = &Encoder->Streams[StreamIdx];
@@ -871,6 +917,7 @@ static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVE
     Stream->MixerReadPtr = 0;
     Stream->MixerSamplesWritten = Encoder->MixerMixedSamples; // Sync with current timeline!
     Stream->Active = true;
+    Stream->IsLoopback = IsLoopback;
 
     if (StreamIdx >= Encoder->StreamCount)
     {

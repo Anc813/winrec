@@ -48,11 +48,13 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             EnableMenuItem(SubMenu, 10, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 11, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 12, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 13, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
 
             // Set checkmarks
             CheckMenuItem(SubMenu, 10, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_SEPARATE ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 11, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_MULTITRACK ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 12, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_MIXED ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 13, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT ? MF_CHECKED : MF_UNCHECKED));
 
             // Track popup menu
             TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
@@ -89,6 +91,9 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             break;
         case 12: // Mode: Mixed
             g_Config.RecordMode = WREC_MODE_MIXED;
+            break;
+        case 13: // Mode: Mixed Split
+            g_Config.RecordMode = WREC_MODE_MIXED_SPLIT;
             break;
         case 3: // Exit
             g_Running = false;
@@ -153,6 +158,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_STRING, 10, L"Mode: Separate Files (Debug)");
     AppendMenuW(Tray->Menu, MF_STRING, 11, L"Mode: Multitrack");
     AppendMenuW(Tray->Menu, MF_STRING, 12, L"Mode: Mixed Stereo");
+    AppendMenuW(Tray->Menu, MF_STRING, 13, L"Mode: Mixed Split (Mic L / System R)");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 

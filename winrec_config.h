@@ -13,7 +13,8 @@ typedef enum
 {
     WREC_MODE_SEPARATE,
     WREC_MODE_MULTITRACK,
-    WREC_MODE_MIXED
+    WREC_MODE_MIXED,
+    WREC_MODE_MIXED_SPLIT
 }
 WrecRecordMode;
 
