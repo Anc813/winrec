@@ -158,12 +158,27 @@ static bool WrecAudioCapture__Init(WrecAudioCapture* Capture, IAudioClient* Clie
     return true;
 }
 
+static void WrecAudioCapture__SetDeviceId(WrecAudioCapture* Capture, IMMDevice* Device)
+{
+    LPWSTR Id = NULL;
+    if (SUCCEEDED(IMMDevice_GetId(Device, &Id)))
+    {
+        wcscpy_s(Capture->DeviceId, ARRAYSIZE(Capture->DeviceId), Id);
+        CoTaskMemFree(Id);
+    }
+    else
+    {
+        Capture->DeviceId[0] = L'\0';
+    }
+}
+
 static bool WrecAudioCapture_StartLoopback(WrecAudioCapture* Capture, IMMDevice* Device)
 {
     Capture->IsLoopback = true;
     Capture->PlayClient = NULL;
     Capture->Device = Device;
     IMMDevice_AddRef(Device);
+    WrecAudioCapture__SetDeviceId(Capture, Device);
 
     {
         IAudioClient* Client;
@@ -216,6 +231,7 @@ static bool WrecAudioCapture_StartDevice(WrecAudioCapture* Capture, IMMDevice* D
     Capture->PlayClient = NULL;
     Capture->Device = Device;
     IMMDevice_AddRef(Device);
+    WrecAudioCapture__SetDeviceId(Capture, Device);
 
     IAudioClient* Client;
     HR(IMMDevice_Activate(Device, &IID_IAudioClient, CLSCTX_ALL, NULL, (void**)&Client));

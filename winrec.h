@@ -57,5 +57,9 @@ AudioData;
 
 extern bool g_Running;
 extern bool g_Recording;
+extern wchar_t g_MappingFileName[256];
 bool StartRecording(void);
 void StopRecording(void);
+void OnDeviceChange(void);
+
+#define WM_WREC_DEVICE_CHANGE (WM_USER + 2)

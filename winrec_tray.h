@@ -51,6 +51,10 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
         }
         break;
 
+    case WM_WREC_DEVICE_CHANGE:
+        OnDeviceChange();
+        break;
+
     case WM_COMMAND:
         switch (LOWORD(wParam))
         {
