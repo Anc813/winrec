@@ -29,6 +29,45 @@ static void WrecTray_Free(WrecTray* Tray);
 static void WrecTray_Show(WrecTray* Tray);
 static void WrecTray_Hide(WrecTray* Tray);
 static void WrecTray_UpdateTooltip(WrecTray* Tray, const wchar_t* Text);
+static bool IsAutoStartEnabled(void);
+static void SetAutoStart(bool Enable);
+
+static bool IsAutoStartEnabled(void)
+{
+    HKEY Key;
+    bool Enabled = false;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ, &Key) == ERROR_SUCCESS)
+    {
+        if (RegQueryValueExW(Key, L"winrec", NULL, NULL, NULL, NULL) == ERROR_SUCCESS)
+        {
+            Enabled = true;
+        }
+        RegCloseKey(Key);
+    }
+    return Enabled;
+}
+
+static void SetAutoStart(bool Enable)
+{
+    HKEY Key;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &Key, NULL) == ERROR_SUCCESS)
+    {
+        if (Enable)
+        {
+            wchar_t Path[MAX_PATH];
+            GetModuleFileNameW(NULL, Path, ARRAYSIZE(Path));
+            wchar_t QuotedPath[MAX_PATH + 2];
+            _snwprintf_s(QuotedPath, ARRAYSIZE(QuotedPath), _TRUNCATE, L"\"%s\"", Path);
+
+            RegSetValueExW(Key, L"winrec", 0, REG_SZ, (const BYTE*)QuotedPath, (DWORD)(wcslen(QuotedPath) + 1) * sizeof(wchar_t));
+        }
+        else
+        {
+            RegDeleteValueW(Key, L"winrec");
+        }
+        RegCloseKey(Key);
+    }
+}
 
 static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
@@ -53,6 +92,7 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             EnableMenuItem(SubMenu, 12, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 13, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 14, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 15, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
 
             // Set checkmarks
             CheckMenuItem(SubMenu, 10, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_SEPARATE ? MF_CHECKED : MF_UNCHECKED));
@@ -60,6 +100,7 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             CheckMenuItem(SubMenu, 12, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_MIXED ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 13, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 14, MF_BYCOMMAND | (g_Config.AutoStartRecord ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 15, MF_BYCOMMAND | (IsAutoStartEnabled() ? MF_CHECKED : MF_UNCHECKED));
 
             // Track popup menu
             TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
@@ -139,6 +180,9 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             g_Config.AutoStartRecord = !g_Config.AutoStartRecord;
             WrecConfig_Save(&g_Config);
             break;
+        case 15: // Toggle auto-start with Windows
+            SetAutoStart(!IsAutoStartEnabled());
+            break;
         case 3: // Exit
             g_Running = false;
             break;
@@ -205,6 +249,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_STRING, 13, L"Mode: Mixed Split (Mic L / System R)");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 14, L"Auto-start recording on launch");
+    AppendMenuW(Tray->Menu, MF_STRING, 15, L"Start winrec with Windows");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 
