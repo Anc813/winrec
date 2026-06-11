@@ -733,9 +733,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
 
     g_Running = true;
 
-    if (!StartRecording())
+    if (g_Config.AutoStartRecord)
     {
-        OutputDebugStringW(L"WREC: Failed to start recording\n");
+        if (!StartRecording())
+        {
+            OutputDebugStringW(L"WREC: Failed to start recording\n");
+        }
     }
 
     MSG msg;

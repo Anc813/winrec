@@ -28,6 +28,7 @@ typedef struct
     DWORD MaxFileSizeMB;
     bool FragmentedOutput;
     WrecRecordMode RecordMode;
+    bool AutoStartRecord;
 }
 WrecConfig;
 
@@ -41,6 +42,7 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->MaxFileSizeMB = 0;
     Config->FragmentedOutput = true;
     Config->RecordMode = WREC_MODE_MIXED;
+    Config->AutoStartRecord = false;
 }
 
 extern WrecConfig g_Config;
