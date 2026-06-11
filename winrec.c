@@ -721,6 +721,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     (void)lpCmdLine;
     (void)nCmdShow;
 
+    // Set current working directory to the directory where the executable is located.
+    // This ensures that when the program runs at Windows startup, files and directories
+    // are created in the application's folder rather than a system directory (like C:\Windows\system32).
+    wchar_t exePath[MAX_PATH];
+    if (GetModuleFileNameW(NULL, exePath, ARRAYSIZE(exePath)) > 0)
+    {
+        wchar_t* lastBackslash = wcsrchr(exePath, L'\\');
+        if (lastBackslash)
+        {
+            *lastBackslash = L'\0';
+            SetCurrentDirectoryW(exePath);
+        }
+    }
+
     OutputDebugStringW(L"WREC: Application starting\n");
     InitializeCriticalSection(&g_FinalizeLock);
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
