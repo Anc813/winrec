@@ -87,18 +87,23 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             break;
         case 10: // Mode: Separate
             g_Config.RecordMode = WREC_MODE_SEPARATE;
+            WrecConfig_Save(&g_Config);
             break;
         case 11: // Mode: Multitrack
             g_Config.RecordMode = WREC_MODE_MULTITRACK;
+            WrecConfig_Save(&g_Config);
             break;
         case 12: // Mode: Mixed
             g_Config.RecordMode = WREC_MODE_MIXED;
+            WrecConfig_Save(&g_Config);
             break;
         case 13: // Mode: Mixed Split
             g_Config.RecordMode = WREC_MODE_MIXED_SPLIT;
+            WrecConfig_Save(&g_Config);
             break;
         case 14: // Toggle AutoStartRecord
             g_Config.AutoStartRecord = !g_Config.AutoStartRecord;
+            WrecConfig_Save(&g_Config);
             break;
         case 3: // Exit
             g_Running = false;

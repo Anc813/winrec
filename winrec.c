@@ -719,7 +719,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     MFStartup(MF_VERSION, MFSTARTUP_LITE);
 
-    WrecConfig_Default(&g_Config);
+    WrecConfig_Load(&g_Config);
     WrecDeviceList_Init(&g_DeviceList);
     IMMDeviceEnumerator_RegisterEndpointNotificationCallback(g_DeviceList.Enumerator, (IMMNotificationClient*)&g_NotificationClient);
 
