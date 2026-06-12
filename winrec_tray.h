@@ -135,6 +135,7 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             EnableMenuItem(SubMenu, 13, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 14, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 15, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 17, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
 
             // Set checkmarks
             CheckMenuItem(SubMenu, 10, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_SEPARATE ? MF_CHECKED : MF_UNCHECKED));
@@ -143,6 +144,7 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             CheckMenuItem(SubMenu, 13, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 14, MF_BYCOMMAND | (g_Config.AutoStartRecord ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 15, MF_BYCOMMAND | (IsAutoStartEnabled() ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 17, MF_BYCOMMAND | (g_Config.RecordDefaultOnly ? MF_CHECKED : MF_UNCHECKED));
 
             // Track popup menu
             TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
@@ -228,6 +230,10 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             case 15: // Toggle auto-start with Windows
                 SetAutoStart(!IsAutoStartEnabled());
                 break;
+            case 17: // Toggle RecordDefaultOnly
+                g_Config.RecordDefaultOnly = !g_Config.RecordDefaultOnly;
+                WrecConfig_Save(&g_Config);
+                break;
             case 16: // Open Recent Records Folder
                 {
                     wchar_t RecentFolder[MAX_PATH];
@@ -303,6 +309,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 14, L"Auto-start recording on launch");
     AppendMenuW(Tray->Menu, MF_STRING, 15, L"Start winrec with Windows");
+    AppendMenuW(Tray->Menu, MF_STRING, 17, L"Record default devices only");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Recent Records Folder");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);

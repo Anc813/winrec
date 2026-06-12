@@ -61,68 +61,154 @@ bool WrecDeviceList_Refresh(WrecDeviceList* List)
 {
     List->Count = 0;
 
-    IMMDeviceCollection* Collection;
-    if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(List->Enumerator, eAll, DEVICE_STATE_ACTIVE, &Collection)))
+    if (g_Config.RecordDefaultOnly)
     {
-        return false;
-    }
+        IMMDevice* DefaultRender = NULL;
+        IMMDevice* DefaultCapture = NULL;
 
-    UINT Count;
-    IMMDeviceCollection_GetCount(Collection, &Count);
+        IMMDeviceEnumerator_GetDefaultAudioEndpoint(List->Enumerator, eRender, eConsole, &DefaultRender);
+        IMMDeviceEnumerator_GetDefaultAudioEndpoint(List->Enumerator, eCapture, eConsole, &DefaultCapture);
 
-    if (Count > List->Capacity)
-    {
-        HeapFree(GetProcessHeap(), 0, List->Devices);
-        List->Capacity = Count;
-        List->Devices = HeapAlloc(GetProcessHeap(), 0, sizeof(WrecDeviceInfo) * List->Capacity);
-        if (!List->Devices)
+        UINT Count = 0;
+        if (DefaultRender) Count++;
+        if (DefaultCapture) Count++;
+
+        if (Count > List->Capacity)
         {
-            IMMDeviceCollection_Release(Collection);
+            HeapFree(GetProcessHeap(), 0, List->Devices);
+            List->Capacity = Count;
+            List->Devices = HeapAlloc(GetProcessHeap(), 0, sizeof(WrecDeviceInfo) * List->Capacity);
+            if (!List->Devices)
+            {
+                if (DefaultRender) IMMDevice_Release(DefaultRender);
+                if (DefaultCapture) IMMDevice_Release(DefaultCapture);
+                return false;
+            }
+        }
+
+        IMMDevice* DevicesToProcess[2] = { DefaultRender, DefaultCapture };
+        for (int i = 0; i < 2; i++)
+        {
+            IMMDevice* Device = DevicesToProcess[i];
+            if (!Device) continue;
+
+            WrecDeviceInfo* Info = &List->Devices[List->Count];
+
+            LPWSTR Id = NULL;
+            if (SUCCEEDED(IMMDevice_GetId(Device, &Id)))
+            {
+                SAFE_WCSCOPY(Info->Id, Id);
+                CoTaskMemFree(Id);
+            }
+            else
+            {
+                Info->Id[0] = L'\0';
+            }
+
+            IPropertyStore* Props;
+            if (SUCCEEDED(IMMDevice_OpenPropertyStore(Device, STGM_READ, &Props)))
+            {
+                PROPVARIANT Name;
+                PropVariantInit(&Name);
+                if (SUCCEEDED(IPropertyStore_GetValue(Props, &PKEY_Device_FriendlyName, &Name)))
+                {
+                    SAFE_WCSCOPY(Info->Name, Name.vt == VT_LPWSTR ? Name.pwszVal : L"Unknown");
+                    PropVariantClear(&Name);
+                }
+                else
+                {
+                    SAFE_WCSCOPY(Info->Name, L"Unknown");
+                }
+                IPropertyStore_Release(Props);
+            }
+            else
+            {
+                SAFE_WCSCOPY(Info->Name, L"Unknown");
+            }
+
+            IMMEndpoint* Endpoint;
+            if (SUCCEEDED(IMMDevice_QueryInterface(Device, &IID_IMMEndpoint, (void**)&Endpoint)))
+            {
+                IMMEndpoint_GetDataFlow(Endpoint, &Info->DataFlow);
+                IMMEndpoint_Release(Endpoint);
+            }
+            else
+            {
+                Info->DataFlow = (i == 0) ? eRender : eCapture;
+            }
+            Info->IsActive = true;
+            Info->PeakValue = 0.0f;
+
+            List->Count++;
+            IMMDevice_Release(Device);
+        }
+        return true;
+    }
+    else
+    {
+        IMMDeviceCollection* Collection;
+        if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(List->Enumerator, eAll, DEVICE_STATE_ACTIVE, &Collection)))
+        {
             return false;
         }
-    }
 
-    for (UINT i = 0; i < Count; i++)
-    {
-        IMMDevice* Device;
-        IMMDeviceCollection_Item(Collection, i, &Device);
+        UINT Count;
+        IMMDeviceCollection_GetCount(Collection, &Count);
 
-        WrecDeviceInfo* Info = &List->Devices[List->Count];
-
-        LPWSTR Id;
-        IMMDevice_GetId(Device, &Id);
-        SAFE_WCSCOPY(Info->Id, Id);
-        CoTaskMemFree(Id);
-
-        IPropertyStore* Props;
-        IMMDevice_OpenPropertyStore(Device, STGM_READ, &Props);
-
-        PROPVARIANT Name;
-        PropVariantInit(&Name);
-        IPropertyStore_GetValue(Props, &PKEY_Device_FriendlyName, &Name);
-        SAFE_WCSCOPY(Info->Name, Name.vt == VT_LPWSTR ? Name.pwszVal : L"Unknown");
-        PropVariantClear(&Name);
-        IPropertyStore_Release(Props);
-
-        IMMEndpoint* Endpoint;
-        if (SUCCEEDED(IMMDevice_QueryInterface(Device, &IID_IMMEndpoint, (void**)&Endpoint)))
+        if (Count > List->Capacity)
         {
-            IMMEndpoint_GetDataFlow(Endpoint, &Info->DataFlow);
-            IMMEndpoint_Release(Endpoint);
+            HeapFree(GetProcessHeap(), 0, List->Devices);
+            List->Capacity = Count;
+            List->Devices = HeapAlloc(GetProcessHeap(), 0, sizeof(WrecDeviceInfo) * List->Capacity);
+            if (!List->Devices)
+            {
+                IMMDeviceCollection_Release(Collection);
+                return false;
+            }
         }
-        else
+
+        for (UINT i = 0; i < Count; i++)
         {
-            Info->DataFlow = eRender; // Fallback
+            IMMDevice* Device;
+            IMMDeviceCollection_Item(Collection, i, &Device);
+
+            WrecDeviceInfo* Info = &List->Devices[List->Count];
+
+            LPWSTR Id;
+            IMMDevice_GetId(Device, &Id);
+            SAFE_WCSCOPY(Info->Id, Id);
+            CoTaskMemFree(Id);
+
+            IPropertyStore* Props;
+            IMMDevice_OpenPropertyStore(Device, STGM_READ, &Props);
+
+            PROPVARIANT Name;
+            PropVariantInit(&Name);
+            IPropertyStore_GetValue(Props, &PKEY_Device_FriendlyName, &Name);
+            SAFE_WCSCOPY(Info->Name, Name.vt == VT_LPWSTR ? Name.pwszVal : L"Unknown");
+            PropVariantClear(&Name);
+            IPropertyStore_Release(Props);
+
+            IMMEndpoint* Endpoint;
+            if (SUCCEEDED(IMMDevice_QueryInterface(Device, &IID_IMMEndpoint, (void**)&Endpoint)))
+            {
+                IMMEndpoint_GetDataFlow(Endpoint, &Info->DataFlow);
+                IMMEndpoint_Release(Endpoint);
+            }
+            else
+            {
+                Info->DataFlow = eRender; // Fallback
+            }
+            Info->IsActive = true;
+            Info->PeakValue = 0.0f;
+
+            List->Count++;
+            IMMDevice_Release(Device);
         }
-        Info->IsActive = true;
-        Info->PeakValue = 0.0f;
 
-        List->Count++;
-        IMMDevice_Release(Device);
+        IMMDeviceCollection_Release(Collection);
+        return true;
     }
-
-    IMMDeviceCollection_Release(Collection);
-    return true;
 }
 
 bool WrecDeviceList_GetPeakValues(WrecDeviceList* List)

@@ -826,6 +826,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
 // Referenced by compiler-generated floating-point code
 int _fltused = 0;
 
+#pragma function(memset, memcpy, memcmp)
+
 // CRT-free memset (compiler may generate calls for struct zero-init etc.)
 // With /Oi-, compiler generates calls instead of inline code
 void* __cdecl memset(void* dst, int val, size_t len)

@@ -29,6 +29,7 @@ typedef struct
     bool FragmentedOutput;
     WrecRecordMode RecordMode;
     bool AutoStartRecord;
+    bool RecordDefaultOnly;
 }
 WrecConfig;
 
@@ -43,6 +44,7 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->FragmentedOutput = true;
     Config->RecordMode = WREC_MODE_MIXED;
     Config->AutoStartRecord = false;
+    Config->RecordDefaultOnly = false;
 }
 
 extern WrecConfig g_Config;
@@ -56,6 +58,7 @@ static void WrecConfig_Save(const WrecConfig* Config)
         DWORD ModeVal = (DWORD)Config->RecordMode;
         DWORD FragVal = Config->FragmentedOutput ? 1 : 0;
         DWORD AutoVal = Config->AutoStartRecord ? 1 : 0;
+        DWORD DefaultOnlyVal = Config->RecordDefaultOnly ? 1 : 0;
 
         RegSetValueExW(Key, L"AudioCodec", 0, REG_DWORD, (const BYTE*)&CodecVal, sizeof(CodecVal));
         RegSetValueExW(Key, L"AudioBitrate", 0, REG_DWORD, (const BYTE*)&Config->AudioBitrate, sizeof(Config->AudioBitrate));
@@ -66,6 +69,7 @@ static void WrecConfig_Save(const WrecConfig* Config)
         RegSetValueExW(Key, L"FragmentedOutput", 0, REG_DWORD, (const BYTE*)&FragVal, sizeof(FragVal));
         RegSetValueExW(Key, L"RecordMode", 0, REG_DWORD, (const BYTE*)&ModeVal, sizeof(ModeVal));
         RegSetValueExW(Key, L"AutoStartRecord", 0, REG_DWORD, (const BYTE*)&AutoVal, sizeof(AutoVal));
+        RegSetValueExW(Key, L"RecordDefaultOnly", 0, REG_DWORD, (const BYTE*)&DefaultOnlyVal, sizeof(DefaultOnlyVal));
 
         RegCloseKey(Key);
     }
@@ -119,6 +123,13 @@ static void WrecConfig_Load(WrecConfig* Config)
         if (RegQueryValueExW(Key, L"AutoStartRecord", NULL, NULL, (BYTE*)&AutoVal, &Size) == ERROR_SUCCESS)
         {
             Config->AutoStartRecord = (AutoVal != 0);
+        }
+
+        DWORD DefaultOnlyVal;
+        Size = sizeof(DefaultOnlyVal);
+        if (RegQueryValueExW(Key, L"RecordDefaultOnly", NULL, NULL, (BYTE*)&DefaultOnlyVal, &Size) == ERROR_SUCCESS)
+        {
+            Config->RecordDefaultOnly = (DefaultOnlyVal != 0);
         }
 
         RegCloseKey(Key);
