@@ -79,15 +79,17 @@ static void GetRecentRecordsFolder(wchar_t* OutFolder, DWORD MaxLen)
     const wchar_t* patterns[] = {
         L"mixed\\winrec_*.m4a", L"mixed\\winrec_*.flac",
         L"multitrack\\winrec_*.m4a", L"multitrack\\winrec_*.flac",
+        L"separate\\winrec_*.m4a", L"separate\\winrec_*.flac",
         L"winrec_*.m4a", L"winrec_*.flac"
     };
     const wchar_t* folders[] = {
         L"mixed", L"mixed",
         L"multitrack", L"multitrack",
+        L"separate", L"separate",
         L".", L"."
     };
 
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 8; i++)
     {
         WIN32_FIND_DATAW fd;
         HANDLE hFind = FindFirstFileW(patterns[i], &fd);

@@ -212,7 +212,8 @@ static void StopAndDrainCaptureSlot(WrecCaptureSlot* Slot, WrecEncoder* Encoder,
 
 static void GenerateFileName(LPWSTR Buffer, size_t MaxLen, const SYSTEMTIME* st, int Index)
 {
-    wnsprintfW(Buffer, (int)MaxLen, L"winrec_%04d%02d%02d_%02d%02d%02d_%d.m4a",
+    CreateDirectoryW(L"separate", NULL);
+    wnsprintfW(Buffer, (int)MaxLen, L"separate\\winrec_%04d%02d%02d_%02d%02d%02d_%d.m4a",
         st->wYear, st->wMonth, st->wDay, st->wHour, st->wMinute, st->wSecond, Index);
 }
 
@@ -280,8 +281,9 @@ bool StartRecording(void)
 
     if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
-        // 1. Create mapping file in the root directory
-        wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+        // 1. Create mapping file in the separate directory
+        CreateDirectoryW(L"separate", NULL);
+        wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"separate\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 
         // Mapping file handle
