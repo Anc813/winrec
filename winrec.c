@@ -355,8 +355,6 @@ bool StartRecording(void)
             CreateDirectoryW(TargetDir, NULL);
             wnsprintfW(FileName, (int)ARRAYSIZE(FileName), L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-            wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
-                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         }
         else
         {
@@ -364,29 +362,31 @@ bool StartRecording(void)
             CreateDirectoryW(TargetDir, NULL);
             wnsprintfW(FileName, (int)ARRAYSIZE(FileName), L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-            wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
-                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         }
 
-        // 2. Open devices.txt mapping file (UTF-16 BOM)
-        HANDLE hMapFile = CreateFileW(g_MappingFileName, GENERIC_WRITE, FILE_SHARE_READ, NULL,
-            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (hMapFile != INVALID_HANDLE_VALUE)
+        // 2. Open devices.txt mapping file (UTF-16 BOM) - only if mapping filename is set (e.g. WREC_MODE_SEPARATE)
+        HANDLE hMapFile = INVALID_HANDLE_VALUE;
+        if (g_MappingFileName[0] != L'\0')
         {
-            WORD bom = 0xFEFF;
-            DWORD Written;
-            WriteFile(hMapFile, &bom, sizeof(bom), &Written, NULL);
+            hMapFile = CreateFileW(g_MappingFileName, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (hMapFile != INVALID_HANDLE_VALUE)
+            {
+                WORD bom = 0xFEFF;
+                DWORD Written;
+                WriteFile(hMapFile, &bom, sizeof(bom), &Written, NULL);
 
-            wchar_t MapBuf[1024];
-            LPCWSTR ModeStr = L"Unknown";
-            if (g_Config.RecordMode == WREC_MODE_MIXED) ModeStr = L"Mixed Stereo";
-            else if (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT) ModeStr = L"Mixed Split (Mic L / System R)";
-            else if (g_Config.RecordMode == WREC_MODE_MULTITRACK) ModeStr = L"Multitrack";
+                wchar_t MapBuf[1024];
+                LPCWSTR ModeStr = L"Unknown";
+                if (g_Config.RecordMode == WREC_MODE_MIXED) ModeStr = L"Mixed Stereo";
+                else if (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT) ModeStr = L"Mixed Split (Mic L / System R)";
+                else if (g_Config.RecordMode == WREC_MODE_MULTITRACK) ModeStr = L"Multitrack";
 
-            int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
-                L"Output File: %s\r\nRecord Mode: %s\r\n========================================\r\n\r\n",
-                FileName, ModeStr);
-            WriteFile(hMapFile, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
+                int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
+                    L"Output File: %s\r\nRecord Mode: %s\r\n========================================\r\n\r\n",
+                    FileName, ModeStr);
+                WriteFile(hMapFile, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
+            }
         }
 
         // 3. Configure shared encoder

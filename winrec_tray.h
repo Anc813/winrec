@@ -69,6 +69,46 @@ static void SetAutoStart(bool Enable)
     }
 }
 
+static void GetRecentRecordsFolder(wchar_t* OutFolder, DWORD MaxLen)
+{
+    // Default to "." (root directory)
+    lstrcpyW(OutFolder, L".");
+
+    FILETIME latestTime = {0};
+
+    const wchar_t* patterns[] = {
+        L"mixed\\winrec_*.m4a", L"mixed\\winrec_*.flac",
+        L"multitrack\\winrec_*.m4a", L"multitrack\\winrec_*.flac",
+        L"winrec_*.m4a", L"winrec_*.flac"
+    };
+    const wchar_t* folders[] = {
+        L"mixed", L"mixed",
+        L"multitrack", L"multitrack",
+        L".", L"."
+    };
+
+    for (int i = 0; i < 6; i++)
+    {
+        WIN32_FIND_DATAW fd;
+        HANDLE hFind = FindFirstFileW(patterns[i], &fd);
+        if (hFind != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                    continue;
+
+                if (CompareFileTime(&fd.ftLastWriteTime, &latestTime) > 0)
+                {
+                    latestTime = fd.ftLastWriteTime;
+                    lstrcpynW(OutFolder, folders[i], MaxLen);
+                }
+            } while (FindNextFileW(hFind, &fd));
+            FindClose(hFind);
+        }
+    }
+}
+
 static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
     WrecTray* Tray = (WrecTray*)GetWindowLongPtrW(hWnd, GWLP_USERDATA);
@@ -152,43 +192,51 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
         break;
 
     case WM_COMMAND:
-        switch (LOWORD(wParam))
         {
-        case 1: // Start Recording
-            StartRecording();
-            break;
-        case 2: // Stop Recording
-            StopRecording();
-            break;
-        case 10: // Mode: Separate
-            g_Config.RecordMode = WREC_MODE_SEPARATE;
-            WrecConfig_Save(&g_Config);
-            break;
-        case 11: // Mode: Multitrack
-            g_Config.RecordMode = WREC_MODE_MULTITRACK;
-            WrecConfig_Save(&g_Config);
-            break;
-        case 12: // Mode: Mixed
-            g_Config.RecordMode = WREC_MODE_MIXED;
-            WrecConfig_Save(&g_Config);
-            break;
-        case 13: // Mode: Mixed Split
-            g_Config.RecordMode = WREC_MODE_MIXED_SPLIT;
-            WrecConfig_Save(&g_Config);
-            break;
-        case 14: // Toggle AutoStartRecord
-            g_Config.AutoStartRecord = !g_Config.AutoStartRecord;
-            WrecConfig_Save(&g_Config);
-            break;
-        case 15: // Toggle auto-start with Windows
-            SetAutoStart(!IsAutoStartEnabled());
-            break;
-        case 16: // Open Mixed Records Folder
-            ShellExecuteW(NULL, L"open", L"mixed", NULL, NULL, SW_SHOWNORMAL);
-            break;
-        case 3: // Exit
-            g_Running = false;
-            break;
+            int id = LOWORD(wParam);
+            
+            switch (id)
+            {
+            case 1: // Start Recording
+                StartRecording();
+                break;
+            case 2: // Stop Recording
+                StopRecording();
+                break;
+            case 10: // Mode: Separate
+                g_Config.RecordMode = WREC_MODE_SEPARATE;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 11: // Mode: Multitrack
+                g_Config.RecordMode = WREC_MODE_MULTITRACK;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 12: // Mode: Mixed
+                g_Config.RecordMode = WREC_MODE_MIXED;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 13: // Mode: Mixed Split
+                g_Config.RecordMode = WREC_MODE_MIXED_SPLIT;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 14: // Toggle AutoStartRecord
+                g_Config.AutoStartRecord = !g_Config.AutoStartRecord;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 15: // Toggle auto-start with Windows
+                SetAutoStart(!IsAutoStartEnabled());
+                break;
+            case 16: // Open Recent Records Folder
+                {
+                    wchar_t RecentFolder[MAX_PATH];
+                    GetRecentRecordsFolder(RecentFolder, ARRAYSIZE(RecentFolder));
+                    ShellExecuteW(NULL, L"open", RecentFolder, NULL, NULL, SW_SHOWNORMAL);
+                }
+                break;
+            case 3: // Exit
+                g_Running = false;
+                break;
+            }
         }
         break;
 
@@ -254,7 +302,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_STRING, 14, L"Auto-start recording on launch");
     AppendMenuW(Tray->Menu, MF_STRING, 15, L"Start winrec with Windows");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Mixed Records Folder");
+    AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Recent Records Folder");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 

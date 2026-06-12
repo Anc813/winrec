@@ -186,8 +186,7 @@ static HRESULT STDMETHODCALLTYPE WrecEncoder__AudioInvoke(IMFAsyncCallback* this
             {
                 atomic_fetch_or(&Stream->AudioSampleAvailable, 1ULL << Index);
                 WakeByAddressSingle((PVOID)&Stream->AudioSampleAvailable);
-                // Keep the sample resurrected with ref count 1 for reuse
-                IMFSample_Release(Sample);
+                // Keep the sample resurrected with ref count 1 for reuse by NOT releasing it here.
                 return S_OK;
             }
         }
