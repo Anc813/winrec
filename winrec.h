@@ -60,7 +60,6 @@ AudioData;
 extern bool g_Running;
 extern bool g_Recording;
 extern ULONGLONG g_StartTick;
-extern wchar_t g_MappingFileName[256];
 bool StartRecording(void);
 void StopRecording(void);
 void OnDeviceChange(void);

@@ -40,7 +40,7 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->AudioChannels = 2;
     Config->MaxRecordSeconds = 0;
     Config->MaxFileSizeMB = 0;
-    Config->FragmentedOutput = true;
+    Config->FragmentedOutput = false;
     Config->RecordMode = WREC_MODE_MIXED;
     Config->AutoStartRecord = false;
 }

@@ -6,6 +6,8 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wmcodecdsp.h>
+#include <shobjidl.h>
+#include <propsys.h>
 
 #define ENCODER_AUDIO_BUFFER_COUNT 16
 #define MAX_STREAMS 16
@@ -123,6 +125,9 @@ typedef struct
     WrecConfig* Config;
     short* MixerScratchBuffer;
     uint32_t MixerScratchBufferSize; // In short samples
+
+    wchar_t FileName[256];
+    wchar_t DeviceListText[4096];
 }
 WrecEncoder;
 
@@ -132,6 +137,7 @@ typedef struct
     bool IsLoopback[MAX_STREAMS];
     int StreamCount;
     WrecConfig* Config;
+    const wchar_t* DeviceListText;
 }
 WrecEncoderConfig;
 
@@ -140,6 +146,8 @@ static bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecE
 static void WrecEncoder_Stop(WrecEncoder* Encoder);
 static void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples, DWORD FrameCount, uint64_t Time);
 static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVEFORMATEX* Format, bool IsLoopback);
+static void WrecEncoder_AppendDeviceText(WrecEncoder* Encoder, LPCWSTR Text);
+static void WrecEncoder_WriteMetadata(const wchar_t* FileName, const wchar_t* ModeStr, const wchar_t* DeviceListText);
 
 #include <mferror.h>
 
@@ -186,8 +194,8 @@ static HRESULT STDMETHODCALLTYPE WrecEncoder__AudioInvoke(IMFAsyncCallback* this
             {
                 atomic_fetch_or(&Stream->AudioSampleAvailable, 1ULL << Index);
                 WakeByAddressSingle((PVOID)&Stream->AudioSampleAvailable);
-                // Keep the sample resurrected with ref count 1 for reuse
-                IMFSample_Release(Sample);
+                // Keep the sample resurrected with ref count 1 for reuse:
+                // We do NOT release the sample here because we keep it in the preallocated array.
                 return S_OK;
             }
         }
@@ -509,6 +517,15 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
     Encoder->MixerMixedSamples = 0;
     Encoder->StartTime = (UINT64)-1;
     Encoder->Stopping = false;
+    SAFE_WCSCOPY(Encoder->FileName, FileName);
+    if (Config->DeviceListText)
+    {
+        SAFE_WCSCOPY(Encoder->DeviceListText, Config->DeviceListText);
+    }
+    else
+    {
+        Encoder->DeviceListText[0] = L'\0';
+    }
 
     // 1. Create Sink Writer
     IMFAttributes* Attributes;
@@ -782,6 +799,16 @@ void WrecEncoder_Stop(WrecEncoder* Encoder)
     // 3. Finalize file writing
     IMFSinkWriter_Finalize(Encoder->Writer);
     IMFSinkWriter_Release(Encoder->Writer);
+    Encoder->Writer = NULL;
+
+    // Write device list and mode as file metadata properties
+    LPCWSTR ModeStr = L"winrec - Unknown Mode";
+    if (Encoder->Config->RecordMode == WREC_MODE_MIXED) ModeStr = L"winrec - Mixed Stereo";
+    else if (Encoder->Config->RecordMode == WREC_MODE_MIXED_SPLIT) ModeStr = L"winrec - Mixed Split";
+    else if (Encoder->Config->RecordMode == WREC_MODE_MULTITRACK) ModeStr = L"winrec - Multitrack";
+    else if (Encoder->Config->RecordMode == WREC_MODE_SEPARATE) ModeStr = L"winrec - Separate Track";
+
+    WrecEncoder_WriteMetadata(Encoder->FileName, ModeStr, Encoder->DeviceListText);
 
     // 4. Release all preallocated samples and buffers
     for (int s = 0; s < Encoder->StreamCount; s++)
@@ -944,4 +971,182 @@ static bool WrecEncoder_AddInputStream(WrecEncoder* Encoder, int StreamIdx, WAVE
     }
 
     return true;
+}
+
+#ifndef IID_IPropertyStore
+static const IID IID_IPropertyStore = { 0x886d8eeb, 0x8cf2, 0x4446, { 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99 } };
+#endif
+
+#ifndef PKEY_Title
+static const PROPERTYKEY PKEY_Title = { { 0xF29F85E0, 0x4FF9, 0x1068, { 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9 } }, 2 };
+#endif
+
+#ifndef PKEY_Comment
+static const PROPERTYKEY PKEY_Comment = { { 0xF29F85E0, 0x4FF9, 0x1068, { 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9 } }, 6 };
+#endif
+
+static void WrecEncoder_WriteMetadata(const wchar_t* FileName, const wchar_t* ModeStr, const wchar_t* DeviceListText)
+{
+    wchar_t FullPath[MAX_PATH];
+    if (GetFullPathNameW(FileName, (DWORD)ARRAYSIZE(FullPath), FullPath, NULL) == 0)
+    {
+        lstrcpyW(FullPath, FileName);
+    }
+
+    // Give a short window for OS/Antivirus to release the lock after file close
+    Sleep(100);
+
+    HRESULT hr = E_FAIL;
+    HRESULT hrTitle = S_OK;
+    HRESULT hrComment = S_OK;
+    HRESULT hrCommit = E_FAIL;
+    int RetriesUsed = 0;
+
+    for (int retry = 0; retry < 20; retry++) // Retry for up to 1 second
+    {
+        IPropertyStore* PropStore = NULL;
+        hr = SHGetPropertyStoreFromParsingName(FullPath, NULL, 2 /* GPS_READWRITE */, &IID_IPropertyStore, (void**)&PropStore);
+        if (SUCCEEDED(hr))
+        {
+            // 1. Write Title (ModeStr)
+            if (ModeStr && ModeStr[0] != L'\0')
+            {
+                PROPVARIANT val;
+                PropVariantInit(&val);
+                val.vt = VT_LPWSTR;
+                size_t Len = (lstrlenW(ModeStr) + 1) * sizeof(wchar_t);
+                val.pwszVal = (LPWSTR)CoTaskMemAlloc(Len);
+                if (val.pwszVal)
+                {
+                    WrecCopyMemory(val.pwszVal, ModeStr, Len);
+                    hrTitle = IPropertyStore_SetValue(PropStore, &PKEY_Title, &val);
+                }
+                PropVariantClear(&val);
+            }
+
+            // 2. Write Comments (DeviceListText)
+            if (DeviceListText && DeviceListText[0] != L'\0')
+            {
+                PROPVARIANT val;
+                PropVariantInit(&val);
+                val.vt = VT_LPWSTR;
+                size_t Len = (lstrlenW(DeviceListText) + 1) * sizeof(wchar_t);
+                val.pwszVal = (LPWSTR)CoTaskMemAlloc(Len);
+                if (val.pwszVal)
+                {
+                    WrecCopyMemory(val.pwszVal, DeviceListText, Len);
+                    hrComment = IPropertyStore_SetValue(PropStore, &PKEY_Comment, &val);
+                }
+                PropVariantClear(&val);
+            }
+
+            hrCommit = IPropertyStore_Commit(PropStore);
+            IPropertyStore_Release(PropStore);
+
+            if (SUCCEEDED(hrCommit))
+            {
+                RetriesUsed = retry;
+                break;
+            }
+        }
+        else
+        {
+            hrCommit = hr;
+        }
+        Sleep(50);
+    }
+
+    if (FAILED(hrCommit))
+    {
+        // Fallback: Write device list to a sidecar file next to the recorded file
+        wchar_t FallbackPath[MAX_PATH];
+        lstrcpyW(FallbackPath, FullPath);
+        wchar_t* Dot = StrRChrW(FallbackPath, NULL, L'.');
+        if (Dot)
+        {
+            lstrcpyW(Dot, L"_devices.txt");
+        }
+        else
+        {
+            lstrcatW(FallbackPath, L"_devices.txt");
+        }
+
+        HANDLE hFile = CreateFileW(FallbackPath, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hFile != INVALID_HANDLE_VALUE)
+        {
+            // Write UTF-16 BOM (0xFEFF) so standard Windows tools open it correctly
+            WORD Bom = 0xFEFF;
+            DWORD Written;
+            WriteFile(hFile, &Bom, sizeof(Bom), &Written, NULL);
+
+            // Write Mode
+            if (ModeStr && ModeStr[0] != L'\0')
+            {
+                wchar_t ModeLine[256];
+                int Len = wnsprintfW(ModeLine, (int)ARRAYSIZE(ModeLine), L"Mode: %s\r\n", ModeStr);
+                WriteFile(hFile, ModeLine, (DWORD)(Len * sizeof(wchar_t)), &Written, NULL);
+            }
+
+            // Write Devices
+            if (DeviceListText && DeviceListText[0] != L'\0')
+            {
+                // Write devices heading
+                wchar_t Heading[] = L"Devices:\r\n";
+                WriteFile(hFile, Heading, (DWORD)(lstrlenW(Heading) * sizeof(wchar_t)), &Written, NULL);
+
+                // Write devices text, replacing "; " with "\r\n"
+                wchar_t TempBuf[4096];
+                lstrcpyW(TempBuf, DeviceListText);
+                wchar_t* Ptr = TempBuf;
+                while (Ptr && *Ptr)
+                {
+                    wchar_t* Semi = NULL;
+                    for (wchar_t* s = Ptr; *s; s++)
+                    {
+                        if (s[0] == L';' && s[1] == L' ')
+                        {
+                            Semi = s;
+                            break;
+                        }
+                    }
+
+                    if (Semi)
+                    {
+                        *Semi = L'\0';
+                        WriteFile(hFile, Ptr, (DWORD)(lstrlenW(Ptr) * sizeof(wchar_t)), &Written, NULL);
+                        wchar_t Newline[] = L"\r\n";
+                        WriteFile(hFile, Newline, (DWORD)(lstrlenW(Newline) * sizeof(wchar_t)), &Written, NULL);
+                        Ptr = Semi + 2;
+                    }
+                    else
+                    {
+                        WriteFile(hFile, Ptr, (DWORD)(lstrlenW(Ptr) * sizeof(wchar_t)), &Written, NULL);
+                        break;
+                    }
+                }
+                wchar_t Newline[] = L"\r\n";
+                WriteFile(hFile, Newline, (DWORD)(lstrlenW(Newline) * sizeof(wchar_t)), &Written, NULL);
+            }
+
+            CloseHandle(hFile);
+        }
+    }
+
+    wchar_t DebugMsg[512];
+    wnsprintfW(DebugMsg, (int)ARRAYSIZE(DebugMsg), 
+        L"WREC: Metadata write for %s: Open = 0x%08X, SetTitle = 0x%08X, SetComment = 0x%08X, Commit = 0x%08X, Retries = %d\n", 
+        FullPath, hr, hrTitle, hrComment, hrCommit, RetriesUsed);
+    OutputDebugStringW(DebugMsg);
+}
+
+static void WrecEncoder_AppendDeviceText(WrecEncoder* Encoder, LPCWSTR Text)
+{
+    if (!Encoder || !Text) return;
+    int CurrentLen = lstrlenW(Encoder->DeviceListText);
+    int AddLen = lstrlenW(Text);
+    if (CurrentLen + AddLen < (int)ARRAYSIZE(Encoder->DeviceListText) - 1)
+    {
+        lstrcpyW(Encoder->DeviceListText + CurrentLen, Text);
+    }
 }

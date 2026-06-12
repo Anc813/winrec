@@ -51,7 +51,7 @@ set LFLAGS=/link /NODEFAULTLIB /OPT:REF /OPT:ICF /ALIGN:512
 
 REM shlwapi.lib нужен для wnsprintfW и StrRChrW
 REM uuid.lib нужен для GUID-ов (IID_IUnknown, CLSID_CResamplerMediaObject и т.д.)
-set LIBS=ole32.lib oleaut32.lib mf.lib mfplat.lib mfuuid.lib mfreadwrite.lib advapi32.lib kernel32.lib user32.lib shell32.lib avrt.lib Synchronization.lib wmcodecdspuuid.lib onecore.lib shlwapi.lib uuid.lib
+set LIBS=ole32.lib oleaut32.lib mf.lib mfplat.lib mfuuid.lib mfreadwrite.lib advapi32.lib kernel32.lib user32.lib shell32.lib avrt.lib Synchronization.lib wmcodecdspuuid.lib onecore.lib shlwapi.lib uuid.lib propsys.lib
 
 echo Building resources...
 rc.exe winrec.rc
