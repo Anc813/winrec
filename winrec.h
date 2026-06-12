@@ -18,7 +18,6 @@
 #endif
 
 #include <windows.h>
-#include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -27,6 +26,8 @@
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <shellapi.h>
+#include <shlwapi.h>
+#include <intrin.h>
 
 #define MF_UNITS_PER_SECOND 10000000ULL
 
@@ -63,6 +64,39 @@ extern wchar_t g_MappingFileName[256];
 bool StartRecording(void);
 void StopRecording(void);
 void OnDeviceChange(void);
+
+// CRT-free memory helpers - inline to avoid linking CRT symbols (conflict with /GL)
+__forceinline void WrecZeroMemory(void* dst, size_t len)
+{
+    unsigned char* d = (unsigned char*)dst;
+    while (len--) *d++ = 0;
+}
+__forceinline void WrecCopyMemory(void* dst, const void* src, size_t len)
+{
+    unsigned char* d = (unsigned char*)dst;
+    const unsigned char* s = (const unsigned char*)src;
+    while (len--) *d++ = *s++;
+}
+__forceinline int WrecMemcmp(const void* a, const void* b, size_t len)
+{
+    const unsigned char* pa = (const unsigned char*)a;
+    const unsigned char* pb = (const unsigned char*)b;
+    while (len--) { int d = *pa++ - *pb++; if (d) return d; }
+    return 0;
+}
+
+// Replace CRT-dependent macros with our inline versions
+#undef ZeroMemory
+#undef CopyMemory
+#undef IsEqualGUID
+#define ZeroMemory(dst, len)    WrecZeroMemory(dst, len)
+#define CopyMemory(dst, src, len) WrecCopyMemory(dst, src, len)
+#define IsEqualGUID(guid1, guid2) (!WrecMemcmp(guid1, guid2, sizeof(GUID)))
+
+// Win32 string helpers (replace CRT wcscpy_s/wcscmp/wcsrchr/wcslen)
+#define SAFE_WCSCOPY(dst, src) lstrcpyW(dst, src)
+#define SAFE_WCSCMP(a, b) lstrcmpW(a, b)
+#define SAFE_WCSLEN(s) lstrlenW(s)
 
 void WrecDebugLog(const wchar_t* Msg);
 #ifdef OutputDebugStringW

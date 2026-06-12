@@ -5,9 +5,6 @@
 #include "winrec_device_enum.h"
 #include "winrec_tray.h"
 
-#include <stdio.h>
-#include <time.h>
-
 #define MAX_CAPTURES 16
 
 typedef struct
@@ -215,7 +212,7 @@ static void StopAndDrainCaptureSlot(WrecCaptureSlot* Slot, WrecEncoder* Encoder,
 
 static void GenerateFileName(LPWSTR Buffer, size_t MaxLen, const SYSTEMTIME* st, int Index)
 {
-    _snwprintf_s(Buffer, MaxLen, _TRUNCATE, L"winrec_%04d%02d%02d_%02d%02d%02d_%d.m4a",
+    wnsprintfW(Buffer, (int)MaxLen, L"winrec_%04d%02d%02d_%02d%02d%02d_%d.m4a",
         st->wYear, st->wMonth, st->wDay, st->wHour, st->wMinute, st->wSecond, Index);
 }
 
@@ -266,7 +263,7 @@ bool StartRecording(void)
         else
         {
             wchar_t msg[512];
-            _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Failed to start capture for device: '%s'\n", Info->Name);
+            wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: Failed to start capture for device: '%s'\n", Info->Name);
             OutputDebugStringW(msg);
         }
     }
@@ -280,11 +277,18 @@ bool StartRecording(void)
     if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
         // 1. Create mapping file in the root directory
-        _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+        wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 
-        FILE* f = NULL;
-        _wfopen_s(&f, g_MappingFileName, L"w, ccs=UTF-8");
+        // Mapping file handle
+        HANDLE hMapFile = CreateFileW(g_MappingFileName, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hMapFile != INVALID_HANDLE_VALUE)
+        {
+            WORD bom = 0xFEFF;
+            DWORD Written;
+            WriteFile(hMapFile, &bom, sizeof(bom), &Written, NULL);
+        }
 
         // 2. Start separate encoder for each slot
         for (int i = 0; i < g_CaptureCount; i++)
@@ -317,21 +321,24 @@ bool StartRecording(void)
                 continue;
             }
 
-            if (f)
+            if (hMapFile != INVALID_HANDLE_VALUE)
             {
-                fwprintf(f, L"File: %s\n", FileName);
-                fwprintf(f, L"Device Name: %s\n", Info->Name);
-                fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
-                fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
-                fwprintf(f, L"----------------------------------------\n\n");
+                wchar_t MapBuf[1024];
+                int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
+                    L"File: %s\r\nDevice Name: %s\r\nType: %s\r\nFormat: %d Hz, %d channels\r\n----------------------------------------\r\n\r\n",
+                    FileName, Info->Name,
+                    Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture",
+                    Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                DWORD Written;
+                WriteFile(hMapFile, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
             }
 
             wchar_t msg[512];
-            _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Recording '%s' to separate file %s\n", Info->Name, FileName);
+            wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: Recording '%s' to separate file %s\n", Info->Name, FileName);
             OutputDebugStringW(msg);
         }
 
-        if (f) fclose(f);
+        if (hMapFile != INVALID_HANDLE_VALUE) CloseHandle(hMapFile);
     }
     else
     {
@@ -340,42 +347,49 @@ bool StartRecording(void)
         wchar_t FileName[256];
         if (g_Config.RecordMode == WREC_MODE_MIXED || g_Config.RecordMode == WREC_MODE_MIXED_SPLIT)
         {
-            wcscpy_s(TargetDir, ARRAYSIZE(TargetDir), L"mixed");
+            SAFE_WCSCOPY(TargetDir, L"mixed");
             CreateDirectoryW(TargetDir, NULL);
-            _snwprintf_s(FileName, ARRAYSIZE(FileName), _TRUNCATE, L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
+            wnsprintfW(FileName, (int)ARRAYSIZE(FileName), L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-            _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+            wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"mixed\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         }
         else
         {
-            wcscpy_s(TargetDir, ARRAYSIZE(TargetDir), L"multitrack");
+            SAFE_WCSCOPY(TargetDir, L"multitrack");
             CreateDirectoryW(TargetDir, NULL);
-            _snwprintf_s(FileName, ARRAYSIZE(FileName), _TRUNCATE, L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
+            wnsprintfW(FileName, (int)ARRAYSIZE(FileName), L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d.m4a",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-            _snwprintf_s(g_MappingFileName, ARRAYSIZE(g_MappingFileName), _TRUNCATE, L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
+            wnsprintfW(g_MappingFileName, (int)ARRAYSIZE(g_MappingFileName), L"multitrack\\winrec_%04d%02d%02d_%02d%02d%02d_devices.txt",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         }
 
-        // 2. Open devices.txt mapping file
-        FILE* f = NULL;
-        _wfopen_s(&f, g_MappingFileName, L"w, ccs=UTF-8");
-        if (f)
+        // 2. Open devices.txt mapping file (UTF-16 BOM)
+        HANDLE hMapFile = CreateFileW(g_MappingFileName, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hMapFile != INVALID_HANDLE_VALUE)
         {
-            fwprintf(f, L"Output File: %s\n", FileName);
+            WORD bom = 0xFEFF;
+            DWORD Written;
+            WriteFile(hMapFile, &bom, sizeof(bom), &Written, NULL);
+
+            wchar_t MapBuf[1024];
             LPCWSTR ModeStr = L"Unknown";
             if (g_Config.RecordMode == WREC_MODE_MIXED) ModeStr = L"Mixed Stereo";
             else if (g_Config.RecordMode == WREC_MODE_MIXED_SPLIT) ModeStr = L"Mixed Split (Mic L / System R)";
             else if (g_Config.RecordMode == WREC_MODE_MULTITRACK) ModeStr = L"Multitrack";
-            fwprintf(f, L"Record Mode: %s\n", ModeStr);
-            fwprintf(f, L"========================================\n\n");
+
+            int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
+                L"Output File: %s\r\nRecord Mode: %s\r\n========================================\r\n\r\n",
+                FileName, ModeStr);
+            WriteFile(hMapFile, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
         }
 
         // 3. Configure shared encoder
         g_Encoder = (WrecEncoder*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WrecEncoder));
         if (!g_Encoder)
         {
-            if (f) fclose(f);
+            if (hMapFile != INVALID_HANDLE_VALUE) CloseHandle(hMapFile);
             return false;
         }
         WrecEncoder_Init(g_Encoder);
@@ -394,17 +408,20 @@ bool StartRecording(void)
             EncConfig.AudioFormats[i] = Slot->Capture.Format;
             EncConfig.IsLoopback[i] = Slot->Capture.IsLoopback;
 
-            if (f)
+            if (hMapFile != INVALID_HANDLE_VALUE)
             {
-                fwprintf(f, L"Stream Index: %d\n", i);
-                fwprintf(f, L"Device Name: %s\n", Info->Name);
-                fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
-                fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
-                fwprintf(f, L"----------------------------------------\n\n");
+                wchar_t MapBuf[1024];
+                int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
+                    L"Stream Index: %d\r\nDevice Name: %s\r\nType: %s\r\nFormat: %d Hz, %d channels\r\n----------------------------------------\r\n\r\n",
+                    i, Info->Name,
+                    Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture",
+                    Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                DWORD Written;
+                WriteFile(hMapFile, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
             }
         }
 
-        if (f) fclose(f);
+        if (hMapFile != INVALID_HANDLE_VALUE) CloseHandle(hMapFile);
 
         // 4. Start shared encoder
         if (!WrecEncoder_Start(g_Encoder, FileName, &EncConfig))
@@ -422,7 +439,7 @@ bool StartRecording(void)
         }
 
         wchar_t msg[512];
-        _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Started shared recording to %s\n", FileName);
+        wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: Started shared recording to %s\n", FileName);
         OutputDebugStringW(msg);
     }
 
@@ -492,7 +509,7 @@ void OnDeviceChange(void)
         bool Active = false;
         for (DWORD j = 0; j < g_DeviceList.Count; j++)
         {
-            if (wcscmp(Slot->Capture.DeviceId, g_DeviceList.Devices[j].Id) == 0)
+            if (SAFE_WCSCMP(Slot->Capture.DeviceId, g_DeviceList.Devices[j].Id) == 0)
             {
                 Active = true;
                 break;
@@ -502,7 +519,7 @@ void OnDeviceChange(void)
         if (!Active)
         {
             wchar_t msg[512];
-            _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Device disconnected, stopping record: '%s'\n", Slot->Capture.DeviceId);
+            wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: Device disconnected, stopping record: '%s'\n", Slot->Capture.DeviceId);
             OutputDebugStringW(msg);
 
             if (g_Config.RecordMode == WREC_MODE_SEPARATE)
@@ -531,7 +548,7 @@ void OnDeviceChange(void)
         for (int j = 0; j < MAX_CAPTURES; j++)
         {
             WrecCaptureSlot* Slot = &g_Captures[j];
-            if (Slot->Recording && wcscmp(Slot->Capture.DeviceId, Info->Id) == 0)
+            if (Slot->Recording && SAFE_WCSCMP(Slot->Capture.DeviceId, Info->Id) == 0)
             {
                 AlreadyRecording = true;
                 break;
@@ -602,16 +619,20 @@ void OnDeviceChange(void)
 
                 if (g_MappingFileName[0])
                 {
-                    FILE* f = NULL;
-                    _wfopen_s(&f, g_MappingFileName, L"a, ccs=UTF-8");
-                    if (f)
+                    HANDLE hMapAppend = CreateFileW(g_MappingFileName, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+                    if (hMapAppend != INVALID_HANDLE_VALUE)
                     {
-                        fwprintf(f, L"File: %s\n", FileName);
-                        fwprintf(f, L"Device Name: %s\n", Info->Name);
-                        fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
-                        fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
-                        fwprintf(f, L"----------------------------------------\n\n");
-                        fclose(f);
+                        SetFilePointer(hMapAppend, 0, NULL, FILE_END);
+                        wchar_t MapBuf[1024];
+                        int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
+                            L"File: %s\r\nDevice Name: %s\r\nType: %s\r\nFormat: %d Hz, %d channels\r\n----------------------------------------\r\n\r\n",
+                            FileName, Info->Name,
+                            Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture",
+                            Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                        DWORD Written;
+                        WriteFile(hMapAppend, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
+                        CloseHandle(hMapAppend);
                     }
                 }
 
@@ -622,7 +643,7 @@ void OnDeviceChange(void)
                 }
 
                 wchar_t msg[512];
-                _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: New device connected, starting record: '%s' to %s\n", Info->Name, FileName);
+                wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: New device connected, starting record: '%s' to %s\n", Info->Name, FileName);
                 OutputDebugStringW(msg);
             }
             else if (g_Config.RecordMode == WREC_MODE_MIXED || g_Config.RecordMode == WREC_MODE_MIXED_SPLIT)
@@ -631,16 +652,20 @@ void OnDeviceChange(void)
                 {
                     if (g_MappingFileName[0])
                     {
-                        FILE* f = NULL;
-                        _wfopen_s(&f, g_MappingFileName, L"a, ccs=UTF-8");
-                        if (f)
+                        HANDLE hMapAppend = CreateFileW(g_MappingFileName, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+                        if (hMapAppend != INVALID_HANDLE_VALUE)
                         {
-                            fwprintf(f, L"Stream Index: %d (Dynamically Added)\n", EmptySlotIndex);
-                            fwprintf(f, L"Device Name: %s\n", Info->Name);
-                            fwprintf(f, L"Type: %s\n", Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture");
-                            fwprintf(f, L"Format: %d Hz, %d channels\n", Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
-                            fwprintf(f, L"----------------------------------------\n\n");
-                            fclose(f);
+                            SetFilePointer(hMapAppend, 0, NULL, FILE_END);
+                            wchar_t MapBuf[1024];
+                            int MapLen = wnsprintfW(MapBuf, (int)ARRAYSIZE(MapBuf),
+                                L"Stream Index: %d (Dynamically Added)\r\nDevice Name: %s\r\nType: %s\r\nFormat: %d Hz, %d channels\r\n----------------------------------------\r\n\r\n",
+                                EmptySlotIndex, Info->Name,
+                                Info->DataFlow == eRender ? L"System Audio (Loopback)" : L"Microphone Capture",
+                                Slot->Capture.Format->nSamplesPerSec, Slot->Capture.Format->nChannels);
+                            DWORD Written;
+                            WriteFile(hMapAppend, MapBuf, MapLen * sizeof(wchar_t), &Written, NULL);
+                            CloseHandle(hMapAppend);
                         }
                     }
 
@@ -651,7 +676,7 @@ void OnDeviceChange(void)
                     }
 
                     wchar_t msg[512];
-                    _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: New device connected, adding to mix: '%s'\n", Info->Name);
+                    wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: New device connected, adding to mix: '%s'\n", Info->Name);
                     OutputDebugStringW(msg);
                 }
                 else
@@ -664,7 +689,7 @@ void OnDeviceChange(void)
             {
                 WrecAudioCapture_Stop(&Slot->Capture);
                 wchar_t msg[512];
-                _snwprintf_s(msg, ARRAYSIZE(msg), _TRUNCATE, L"WREC: Dynamic connection of device '%s' ignored (not supported in Multitrack mode)\n", Info->Name);
+                wnsprintfW(msg, (int)ARRAYSIZE(msg), L"WREC: Dynamic connection of device '%s' ignored (not supported in Multitrack mode)\n", Info->Name);
                 OutputDebugStringW(msg);
             }
         }
@@ -727,7 +752,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     wchar_t exePath[MAX_PATH];
     if (GetModuleFileNameW(NULL, exePath, ARRAYSIZE(exePath)) > 0)
     {
-        wchar_t* lastBackslash = wcsrchr(exePath, L'\\');
+        wchar_t* lastBackslash = StrRChrW(exePath, NULL, L'\\');
         if (lastBackslash)
         {
             *lastBackslash = L'\0';
@@ -791,20 +816,68 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     return 0;
 }
 
+// _fltused must be defined when using float/double without CRT
+// Referenced by compiler-generated floating-point code
+int _fltused = 0;
+
+// CRT-free memset (compiler may generate calls for struct zero-init etc.)
+// With /Oi-, compiler generates calls instead of inline code
+void* __cdecl memset(void* dst, int val, size_t len)
+{
+    unsigned char* d = (unsigned char*)dst;
+    while (len--) *d++ = (unsigned char)val;
+    return dst;
+}
+
+// CRT-free memcpy (compiler may generate calls for struct copy etc.)
+void* __cdecl memcpy(void* dst, const void* src, size_t len)
+{
+    unsigned char* d = (unsigned char*)dst;
+    const unsigned char* s = (const unsigned char*)src;
+    while (len--) *d++ = *s++;
+    return dst;
+}
+
+// CRT-free memcmp (compiler may generate calls for struct compare etc.)
+int __cdecl memcmp(const void* a, const void* b, size_t len)
+{
+    const unsigned char* pa = (const unsigned char*)a;
+    const unsigned char* pb = (const unsigned char*)b;
+    while (len--) { int d = *pa++ - *pb++; if (d) return d; }
+    return 0;
+}
+
+// Custom entry point for CRT-free executable (__cdecl by default in C)
+// Named wWinMainCRTStartup because linker expects Unicode entry point with _UNICODE defined
+// Note: ZeroMemory/CopyMemory/IsEqualGUID handled via inline helpers in winrec.h
+void wWinMainCRTStartup(void)
+{
+    ExitProcess(wWinMain(GetModuleHandleW(NULL), NULL, GetCommandLineW(), SW_SHOWDEFAULT));
+}
+
 void WrecDebugLog(const wchar_t* Msg)
 {
 #undef OutputDebugStringW
     OutputDebugStringW(Msg);
 #define OutputDebugStringW(msg) WrecDebugLog(msg)
 
-    FILE* f = NULL;
-    _wfopen_s(&f, L"winrec_debug.log", L"a, ccs=UTF-8");
-    if (f)
+    HANDLE hFile = CreateFileW(L"winrec_debug.log", GENERIC_WRITE, FILE_SHARE_READ, NULL,
+        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE) return;
+
+    SetFilePointer(hFile, 0, NULL, FILE_END);
+
+    wchar_t Timestamp[512];
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    int Len = wnsprintfW(Timestamp, (int)ARRAYSIZE(Timestamp),
+        L"[%04d-%02d-%02d %02d:%02d:%02d.%03d] %s",
+        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, Msg);
+
+    if (Len > 0)
     {
-        SYSTEMTIME st;
-        GetLocalTime(&st);
-        fwprintf(f, L"[%04d-%02d-%02d %02d:%02d:%02d.%03d] %s",
-            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, Msg);
-        fclose(f);
+        DWORD Written;
+        WriteFile(hFile, Timestamp, (DWORD)Len * sizeof(wchar_t), &Written, NULL);
     }
+    CloseHandle(hFile);
 }

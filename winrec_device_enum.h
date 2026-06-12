@@ -91,7 +91,7 @@ bool WrecDeviceList_Refresh(WrecDeviceList* List)
 
         LPWSTR Id;
         IMMDevice_GetId(Device, &Id);
-        wcscpy_s(Info->Id, ARRAYSIZE(Info->Id), Id);
+        SAFE_WCSCOPY(Info->Id, Id);
         CoTaskMemFree(Id);
 
         IPropertyStore* Props;
@@ -100,7 +100,7 @@ bool WrecDeviceList_Refresh(WrecDeviceList* List)
         PROPVARIANT Name;
         PropVariantInit(&Name);
         IPropertyStore_GetValue(Props, &PKEY_Device_FriendlyName, &Name);
-        wcscpy_s(Info->Name, ARRAYSIZE(Info->Name), Name.vt == VT_LPWSTR ? Name.pwszVal : L"Unknown");
+        SAFE_WCSCOPY(Info->Name, Name.vt == VT_LPWSTR ? Name.pwszVal : L"Unknown");
         PropVariantClear(&Name);
         IPropertyStore_Release(Props);
 

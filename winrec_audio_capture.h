@@ -186,7 +186,7 @@ static void WrecAudioCapture__SetDeviceId(WrecAudioCapture* Capture, IMMDevice* 
     LPWSTR Id = NULL;
     if (SUCCEEDED(IMMDevice_GetId(Device, &Id)))
     {
-        wcscpy_s(Capture->DeviceId, ARRAYSIZE(Capture->DeviceId), Id);
+        SAFE_WCSCOPY(Capture->DeviceId, Id);
         CoTaskMemFree(Id);
     }
     else

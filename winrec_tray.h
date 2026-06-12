@@ -57,9 +57,9 @@ static void SetAutoStart(bool Enable)
             wchar_t Path[MAX_PATH];
             GetModuleFileNameW(NULL, Path, ARRAYSIZE(Path));
             wchar_t QuotedPath[MAX_PATH + 2];
-            _snwprintf_s(QuotedPath, ARRAYSIZE(QuotedPath), _TRUNCATE, L"\"%s\"", Path);
+            wnsprintfW(QuotedPath, (int)ARRAYSIZE(QuotedPath), L"\"%s\"", Path);
 
-            RegSetValueExW(Key, L"winrec", 0, REG_SZ, (const BYTE*)QuotedPath, (DWORD)(wcslen(QuotedPath) + 1) * sizeof(wchar_t));
+            RegSetValueExW(Key, L"winrec", 0, REG_SZ, (const BYTE*)QuotedPath, (DWORD)(SAFE_WCSLEN(QuotedPath) + 1) * sizeof(wchar_t));
         }
         else
         {
@@ -140,8 +140,8 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
                 ULONGLONG Secs = TotalSecs % 60;
 
                 wchar_t TooltipText[128];
-                _snwprintf_s(TooltipText, ARRAYSIZE(TooltipText), _TRUNCATE,
-                    L"winrec (Recording: %02llu:%02llu:%02llu)", Hours, Mins, Secs);
+                wnsprintfW(TooltipText, (int)ARRAYSIZE(TooltipText),
+                    L"winrec (Recording: %02u:%02u:%02u)", (DWORD)Hours, (DWORD)Mins, (DWORD)Secs);
                 WrecTray_UpdateTooltip(Tray, TooltipText);
             }
             else
@@ -267,7 +267,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     Tray->IconData.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     Tray->IconData.uCallbackMessage = WREC_TRAY_ICON;
     Tray->IconData.hIcon = Tray->IdleIcon;
-    wcscpy_s(Tray->IconData.szTip, ARRAYSIZE(Tray->IconData.szTip), WREC_TITLE L" (Idle)");
+    SAFE_WCSCOPY(Tray->IconData.szTip, WREC_TITLE L" (Idle)");
 
     return true;
 }
@@ -320,7 +320,7 @@ static void WrecTray_Hide(WrecTray* Tray)
 
 static void WrecTray_UpdateTooltip(WrecTray* Tray, const wchar_t* Text)
 {
-    wcscpy_s(Tray->IconData.szTip, ARRAYSIZE(Tray->IconData.szTip), Text);
+    SAFE_WCSCOPY(Tray->IconData.szTip, Text);
     if (Tray->Visible)
     {
         Shell_NotifyIconW(NIM_MODIFY, &Tray->IconData);
