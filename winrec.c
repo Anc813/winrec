@@ -220,6 +220,10 @@ bool StartRecording(void)
 {
     if (g_Recording) return true;
 
+    // Очищаем дескрипторы потоков финализации от предыдущего цикла старт/стоп.
+    // К этому моменту все фоновые потоки уже завершились, но их HANDLE не были закрыты.
+    WaitForFinalizeThreads();
+
     WrecDeviceList_Refresh(&g_DeviceList);
 
     g_CaptureCount = 0;

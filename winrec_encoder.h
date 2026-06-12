@@ -787,11 +787,30 @@ void WrecEncoder_Stop(WrecEncoder* Encoder)
     for (int s = 0; s < Encoder->StreamCount; s++)
     {
         WrecEncoderStream* Stream = &Encoder->Streams[s];
+
+        // 4a. Detach allocator callbacks from tracked samples to break MF circular refs
         for (int i = 0; i < ENCODER_AUDIO_BUFFER_COUNT; i++)
         {
-            IMFSample_Release(Stream->AudioSample[i]);
+            if (Stream->AudioSample[i])
+            {
+                IMFTrackedSample* Tracked = NULL;
+                if (SUCCEEDED(IMFSample_QueryInterface(Stream->AudioSample[i], &IID_IMFTrackedSample, (LPVOID*)&Tracked)))
+                {
+                    IMFTrackedSample_SetAllocator(Tracked, NULL, NULL);
+                    IMFTrackedSample_Release(Tracked);
+                }
+                // После Finalize и SetAllocator(NULL) рефкаунт должен быть 1 (наша ссылка)
+                IMFSample_Release(Stream->AudioSample[i]);
+                Stream->AudioSample[i] = NULL;
+            }
         }
-        IMFSample_Release(Stream->AudioInputSample);
+
+        // 4b. Release input sample
+        if (Stream->AudioInputSample)
+        {
+            IMFSample_Release(Stream->AudioInputSample);
+            Stream->AudioInputSample = NULL;
+        }
 
         if (Stream->MixerBuffer)
         {

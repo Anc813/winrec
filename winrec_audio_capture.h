@@ -324,16 +324,18 @@ static void WrecAudioCapture_FreeResources(WrecAudioCapture* Capture)
         Capture->PlayClient = NULL;
     }
 
+    if (Capture->RecordClient)
+    {
+        // Останавливаем клиент ДО освобождения, чтобы WASAPI отпустил все внутренние буферы
+        IAudioClient_Stop(Capture->RecordClient);
+        IAudioClient_Release(Capture->RecordClient);
+        Capture->RecordClient = NULL;
+    }
+
     if (Capture->CaptureClient)
     {
         IAudioCaptureClient_Release(Capture->CaptureClient);
         Capture->CaptureClient = NULL;
-    }
-
-    if (Capture->RecordClient)
-    {
-        IAudioClient_Release(Capture->RecordClient);
-        Capture->RecordClient = NULL;
     }
 
     if (Capture->Device)
