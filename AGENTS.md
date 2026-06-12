@@ -42,3 +42,4 @@ Welcome! This repository contains **winrec**, a lightweight Windows background a
 5. **Mixed Split Mode (`WREC_MODE_MIXED_SPLIT`):**
    - Microphones (non-loopback) are downmixed to mono and mixed into the **Left** channel.
    - Loopback system audio devices are downmixed to mono and mixed into the **Right** channel.
+6. **Version Increment:** Every code change/fix/improvement must increment the application version `WREC_VERSION` in [winrec.h](file:///D:/projects/tools/winrec/winrec.h), and also update the version resources (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`) in [winrec.rc](file:///D:/projects/tools/winrec/winrec.rc).

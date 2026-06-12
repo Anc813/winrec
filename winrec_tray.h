@@ -299,6 +299,8 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
         return false;
     }
 
+    AppendMenuW(Tray->Menu, MF_GRAYED | MF_DISABLED, 0, L"winrec v" WREC_VERSION);
+    AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 1, L"Start Recording");
     AppendMenuW(Tray->Menu, MF_STRING, 2, L"Stop Recording");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
