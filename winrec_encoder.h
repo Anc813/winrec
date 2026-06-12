@@ -132,6 +132,7 @@ typedef struct
     bool IsLoopback[MAX_STREAMS];
     int StreamCount;
     WrecConfig* Config;
+    wchar_t DeviceListText[2048]; // Список устройств для записи в метаданные файла
 }
 WrecEncoderConfig;
 
@@ -600,6 +601,30 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
             hr = IMFSinkWriter_SetInputMediaType(Writer, OutStreamIdx, Type, NULL);
             IMFMediaType_Release(Type);
             if (FAILED(hr)) goto bail;
+        }
+    }
+
+    // Write device list as MP4 metadata (before BeginWriting so it gets embedded)
+    if (Config->DeviceListText[0])
+    {
+        IMFMetadataProvider* pMetaProvider = NULL;
+        // Use vtable directly since COBJMACROS may not cover IMFMetadataProvider
+        HRESULT hrMeta = Writer->lpVtbl->GetServiceForStream(Writer,
+            MF_SINK_WRITER_MEDIASINK, &GUID_NULL,
+            &IID_IMFMetadataProvider, (void**)&pMetaProvider);
+        if (SUCCEEDED(hrMeta))
+        {
+            IMFMetadata* pMetadata = NULL;
+            hrMeta = pMetaProvider->lpVtbl->GetMFMetadata(pMetaProvider, NULL, 0, 0, &pMetadata);
+            if (SUCCEEDED(hrMeta))
+            {
+                PROPVARIANT var;
+                var.vt = VT_LPWSTR;
+                var.pwszVal = (LPWSTR)Config->DeviceListText;
+                pMetadata->lpVtbl->SetProperty(pMetadata, L"WM/Comments", &var);
+                pMetadata->lpVtbl->Release(pMetadata);
+            }
+            pMetaProvider->lpVtbl->Release(pMetaProvider);
         }
     }
 

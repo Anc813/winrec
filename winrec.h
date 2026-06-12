@@ -60,7 +60,7 @@ AudioData;
 extern bool g_Running;
 extern bool g_Recording;
 extern ULONGLONG g_StartTick;
-extern wchar_t g_MappingFileName[256];
+// g_MappingFileName removed — metadata embedded in M4A file
 bool StartRecording(void);
 void StopRecording(void);
 void OnDeviceChange(void);
