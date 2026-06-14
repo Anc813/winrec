@@ -69,10 +69,11 @@ static void SetAutoStart(bool Enable)
     }
 }
 
-static void GetRecentRecordsFolder(wchar_t* OutFolder, DWORD MaxLen)
+static void GetRecentRecordsFolder(wchar_t* OutFolder, DWORD FolderMaxLen,
+                                   wchar_t* OutFile,   DWORD FileMaxLen)
 {
-    // Default to "." (root directory)
     lstrcpyW(OutFolder, L".");
+    if (OutFile) OutFile[0] = L'\0';
 
     FILETIME latestTime = {0};
 
@@ -103,7 +104,9 @@ static void GetRecentRecordsFolder(wchar_t* OutFolder, DWORD MaxLen)
                 if (CompareFileTime(&fd.ftLastWriteTime, &latestTime) > 0)
                 {
                     latestTime = fd.ftLastWriteTime;
-                    lstrcpynW(OutFolder, folders[i], MaxLen);
+                    lstrcpynW(OutFolder, folders[i], FolderMaxLen);
+                    if (OutFile)
+                        lstrcpynW(OutFile, fd.cFileName, FileMaxLen);
                 }
             } while (FindNextFileW(hFind, &fd));
             FindClose(hFind);
@@ -234,11 +237,43 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
                 g_Config.RecordDefaultOnly = !g_Config.RecordDefaultOnly;
                 WrecConfig_Save(&g_Config);
                 break;
-            case 16: // Open Recent Records Folder
+            case 16: // Open Last Recording
                 {
                     wchar_t RecentFolder[MAX_PATH];
-                    GetRecentRecordsFolder(RecentFolder, ARRAYSIZE(RecentFolder));
-                    ShellExecuteW(NULL, L"open", RecentFolder, NULL, NULL, SW_SHOWNORMAL);
+                    wchar_t RecentFile[MAX_PATH];
+                    GetRecentRecordsFolder(RecentFolder, ARRAYSIZE(RecentFolder),
+                                           RecentFile,   ARRAYSIZE(RecentFile));
+
+                    // Build full path to the file
+                    wchar_t FullPath[MAX_PATH];
+                    if (RecentFile[0] != L'\0')
+                    {
+                        if (lstrcmpW(RecentFolder, L".") == 0)
+                            wnsprintfW(FullPath, ARRAYSIZE(FullPath), L"%s", RecentFile);
+                        else
+                            wnsprintfW(FullPath, ARRAYSIZE(FullPath), L"%s\\%s", RecentFolder, RecentFile);
+
+                        // Get absolute path (SHParseDisplayName requires it)
+                        wchar_t AbsPath[MAX_PATH];
+                        GetFullPathNameW(FullPath, ARRAYSIZE(AbsPath), AbsPath, NULL);
+
+                        PIDLIST_ABSOLUTE pidl = NULL;
+                        SFGAOF sfgao = 0;
+                        if (SUCCEEDED(SHParseDisplayName(AbsPath, NULL, &pidl, 0, &sfgao)))
+                        {
+                            SHOpenFolderAndSelectItems(pidl, 0, NULL, 0);
+                            CoTaskMemFree(pidl);
+                        }
+                        else
+                        {
+                            // File not found — just open the folder
+                            ShellExecuteW(NULL, L"open", RecentFolder, NULL, NULL, SW_SHOWNORMAL);
+                        }
+                    }
+                    else
+                    {
+                        ShellExecuteW(NULL, L"open", RecentFolder, NULL, NULL, SW_SHOWNORMAL);
+                    }
                 }
                 break;
             case 3: // Exit
@@ -313,7 +348,7 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_STRING, 15, L"Start winrec with Windows");
     AppendMenuW(Tray->Menu, MF_STRING, 17, L"Record default devices only");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Recent Records Folder");
+    AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Last Recording");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 
