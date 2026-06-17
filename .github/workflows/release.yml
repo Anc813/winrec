@@ -5,6 +5,9 @@ on:
     tags:
       - 'v*' # Запускается при пуше тегов, начинающихся на "v" (например, v1.0.0)
 
+permissions:
+  contents: write
+
 jobs:
   build-and-release:
     runs-on: windows-latest
