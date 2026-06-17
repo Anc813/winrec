@@ -1,52 +1,33 @@
 # AGENTS.md
 
-Welcome! This repository contains **winrec**, a lightweight Windows background audio recorder written in C that records input from multiple devices (microphones and loopback system audio) simultaneously.
+This file provides critical context and rules for any AI agent working on the **winrec** repository. Always read and adhere to these guidelines before making changes.
 
-## Project Overview
-- **Language:** C (C11 with atomics)
-- **APIs Used:** WASAPI, Media Foundation (Sink Writer, Resampler MFT), Win32 API (System Tray UI, notifications).
-- **Output Formats:** AAC or FLAC files stored in `mixed/`, `multitrack/`, or `separate/` subdirectories.
+## 1. Project Identity
+**winrec** is a lightweight, background audio recorder for Windows. It simultaneously records from all active microphones and the default system audio (loopback), encoding the output to high-quality AAC or FLAC files using native Windows Media Foundation codecs.
 
-## Setup & Development Commands
-- **Build the application:**
-  Must be run from a Visual Studio Developer Command Prompt (or with `vcvars64.bat` loaded).
-  ```cmd
-  build.cmd
-  ```
-  This compiles resources (`winrec.rc`) and builds `winrec.exe`.
+## 2. Core Constraints & Coding Standards
+- **Plain C (C11):** The project is strictly written in C. Avoid C++ paradigms, classes, or unnecessary abstractions. Use atomics where thread synchronization is required.
+- **Zero Resource Leaks:** As a long-running system tray utility, memory and handle management is critical. Always check HRESULTs and ensure COM interfaces (`Release()`), memory (`free()`, `CoTaskMemFree()`), and handles (`CloseHandle()`) are properly freed.
+- **Non-blocking GUI Thread:** Heavy operations (I/O, file writing, COM encoding, audio polling) MUST run on background threads. The GUI thread (System Tray WndProc) must remain highly responsive.
+- **Audio Resampling:** Always resample input formats from whatever the WASAPI endpoint provides to the user's configured target format (e.g., 48kHz, 16-bit PCM, stereo) before mixing or sending to the Media Foundation Sink Writer.
 
-- **Run the application:**
-  ```cmd
-  winrec.exe
-  ```
+## 3. Project Structure
+The repository is kept intentionally flat for simplicity:
+- `winrec.c` — The main application entry point, lifecycle, and hot-plug logic.
+- `winrec.h` — Common macros, global types, and inline helpers.
+- `winrec_config.h` — Configuration structs (`WrecConfig`) and definitions for recording modes.
+- `winrec_audio_capture.h` — WASAPI integration. Handles audio capture threads, device clients, and double-buffered ring buffers.
+- `winrec_encoder.h` — Media Foundation integration. Uses `IMFSinkWriter` and Resampler MFTs to encode and mix streams into `.m4a` or `.flac` files.
+- `winrec_tray.h` — System tray integration, context menus, and event timers.
+- `winrec_device_enum.h` — Audio endpoint discovery and enumeration.
+- `winrec.rc` / `winrec.res` — Windows resource files (version info, icons).
+- `scripts/` — Helper scripts (e.g., `do_release.ps1`, `mix_multitrack.bat`).
 
-- **Mix multitrack recordings:**
-  A helper batch script exists to mix recorded tracks using local `ffmpeg`:
-  ```cmd
-  scripts\mix_multitrack.bat
-  ```
+## 4. Development Workflow
+- **Building:** Run `build.cmd` in a Visual Studio Developer Command Prompt. It builds `winrec.exe`.
+- **Testing:** Run `winrec.exe`. Use the system tray icon to interact with it.
+- **Releasing (CRITICAL):** Do **NOT** manually edit `winrec.h` or `winrec.rc` to bump versions. Version increments, git tags, and GitHub Actions releases are fully automated. When instructed to release a new version, simply run `do_release.bat`.
 
-- **Release a new version:**
-  Automatically increments the patch version in C headers/resources, commits, creates a git tag, and pushes to GitHub (which triggers the `.github/workflows/release.yml` GitHub Actions pipeline to build and publish the `.exe`):
-  ```cmd
-  do_release.bat
-  ```
-
-## File Architecture
-- [winrec.h](file:///D:/projects/tools/winrec/winrec.h): Shared global macros, headers, and function declarations.
-- [winrec_config.h](file:///D:/projects/tools/winrec/winrec_config.h): Configurations (`WrecConfig`) and recording modes (`WrecRecordMode`).
-- [winrec_audio_capture.h](file:///D:/projects/tools/winrec/winrec_audio_capture.h): Low-level WASAPI audio capturing logic (WASAPI clients, audio capture threads, double-buffered ring buffers).
-- [winrec_encoder.h](file:///D:/projects/tools/winrec/winrec_encoder.h): Media Foundation encoder utilizing IMFSinkWriter and Resampler MFTs to write streams and custom-mix them in mixed modes.
-- [winrec_tray.h](file:///D:/projects/tools/winrec/winrec_tray.h): System tray window, WndProc message handling, menus, and dynamic device discovery/notification timer callbacks.
-- [winrec.c](file:///D:/projects/tools/winrec/winrec.c): Entry point, application lifecycle, initialization, start/stop flow, and hotplugging logic.
-- `scripts/`: Contains helper scripts like `do_release.ps1` and `mix_multitrack.bat`.
-
-## Coding Standards & Rules
-1. **Plain C (C11):** Keep the codebase simple and compliant with standard C. Avoid unnecessary C++-isms.
-2. **Resource Management:** Since this is a lightweight long-running system utility, always verify COM reference counting and memory allocation. Avoid leaks at all costs.
-3. **No Thread Blocking on GUI Thread:** Ensure all heavy operations (e.g. file writes, encoding, and WASAPI polling) happen on background worker threads.
-4. **Resampling:** Always resample input formats to the configured target format (e.g. 48kHz, 16-bit PCM, 2 channels) before mixing or writing.
-5. **Mixed Split Mode (`WREC_MODE_MIXED_SPLIT`):**
-   - Microphones (non-loopback) are downmixed to mono and mixed into the **Left** channel.
-   - Loopback system audio devices are downmixed to mono and mixed into the **Right** channel.
-6. **DO NOT Manually Increment Versions:** The application version (`WREC_VERSION` in `winrec.h` and resource file versions in `winrec.rc`) is handled entirely by the automated release script. Never bump the version manually unless explicitly requested by the user.
+## 5. Architectural Quirks to Remember
+- **Mixed Split Mode (`WREC_MODE_MIXED_SPLIT`):** Microphones are downmixed to mono and written to the **Left** channel. System loopback audio is downmixed to mono and written to the **Right** channel.
+- **Waitable Objects:** We prefer event-driven WASAPI (using `SetEventHandle`) over sleep-polling for lower latency and CPU usage.
