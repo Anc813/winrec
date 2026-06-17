@@ -1,44 +1,58 @@
 # winrec
 
-Audio recorder for Windows. Records system audio and microphone simultaneously.
+**winrec** is a lightweight, low-resource audio recorder for Windows that runs quietly in your system tray. It records audio from all your active microphones and system sound (loopback) simultaneously. 
 
 ## Features
 
-- Records system audio (loopback) from default playback device
-- Records from all active microphones
-- Encodes to AAC using Windows Media Foundation (system codecs)
-- One MP4/M4A file per device
+- **System Tray Integration**: Unobtrusive interface that stays out of your way.
+- **Multiple Recording Modes**:
+  - *Mixed Stereo*: Everything downmixed to a single stereo track.
+  - *Mixed Split*: Microphones on the Left channel, System audio on the Right channel.
+  - *Multitrack*: Everything saved into a single MP4 container with multiple discrete audio tracks.
+  - *Separate Files*: Saves each audio device as its own separate file.
+- **High Quality**: Encodes directly to AAC or FLAC using native Windows Media Foundation (system codecs).
+- **Auto-Start**: Can be configured to start with Windows and begin recording immediately.
+- **Hot-Plug Support**: Automatically detects when microphones are plugged in or removed during a recording.
 
 ## Requirements
 
 - Windows 10 version 1903 or later
-- Visual Studio 2019 or later (for building)
-
-## Building
-
-1. Open Visual Studio Developer Command Prompt
-2. Run `build.cmd`
-
-Or open `winrec.sln` in Visual Studio and build.
+- Visual Studio 2019 or later (for building from source)
 
 ## Usage
 
-Run `winrec.exe`. It will:
+Simply run `winrec.exe`. The application will appear in your system tray (as a green circle when idle). 
 
-1. Enumerate all audio devices
-2. Start recording from all active devices
-3. Create files named `winrec_YYYYMMDD_HHMMSS_N.m4a`
-4. Press Ctrl+C to stop recording
+- **Left-click** the tray icon to quickly start or stop recording.
+- **Right-click** to open the context menu, where you can:
+  - Change the recording mode.
+  - Open the folder containing your last recording.
+  - Configure the application to start with Windows.
+  - Exit the application.
+
+Recordings are automatically organized into folders (`mixed/`, `multitrack/`, `separate/`) inside the application directory.
+
+## Building
+
+To build the executable from source:
+1. Open the Visual Studio Developer Command Prompt.
+2. Run the `build.cmd` script in the root directory.
+
+The build process will generate a lightweight `winrec.exe` file.
 
 ## Architecture
 
-- `winrec.h` - Common types and macros
-- `winrec_config.h` - Configuration
-- `winrec_audio_capture.h` - WASAPI audio capture (loopback + microphone)
-- `winrec_encoder.h` - Media Foundation AAC encoder
-- `winrec_device_enum.h` - Audio device enumeration
-- `winrec.c` - Main entry point
+- `winrec.c` - Main entry point and application lifecycle.
+- `winrec_tray.h` - System tray window and message handling.
+- `winrec_audio_capture.h` - Low-level WASAPI audio capturing logic (loopback + microphones).
+- `winrec_encoder.h` - Media Foundation encoder utilizing IMFSinkWriter and Resampler MFTs.
+- `winrec_device_enum.h` - Audio device discovery.
+- `winrec_config.h` - Application configuration and modes.
 
-## Based on
+## Acknowledgements
 
-This project uses techniques from [wcap](https://github.com/mmozeiko/wcap) by Martins Mozeiko.
+This project was inspired by and uses techniques from [wcap](https://github.com/mmozeiko/wcap) by Martins Mozeiko.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.

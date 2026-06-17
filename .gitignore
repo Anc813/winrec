@@ -1,3 +1,4 @@
+# Build artifacts
 *.exe
 *.obj
 *.pdb
@@ -10,6 +11,8 @@
 *.res
 *.exp
 *.lib
+
+# IDE and intermediate
 Debug/
 Release/
 x64/
@@ -20,9 +23,14 @@ x64/
 *.sdf
 *.opensdf
 .idea/
+
+# Output directories and files
 mixed/
 multitrack/
+separate/
 *.m4a
+*.flac
 *_devices.txt
-winrec_debug.lognul
+
+# System / internal
 nul
