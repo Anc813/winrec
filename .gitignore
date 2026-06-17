@@ -25,3 +25,4 @@ multitrack/
 *.m4a
 *_devices.txt
 winrec_debug.lognul
+nul

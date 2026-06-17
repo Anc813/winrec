@@ -32,7 +32,7 @@
 #define MF_UNITS_PER_SECOND 10000000ULL
 
 #define WREC_TITLE L"winrec"
-#define WREC_VERSION L"0.1.2"
+#define WREC_VERSION L"0.1.3"
 
 #define HR(hr) do { HRESULT __hr = (hr); if (FAILED(__hr)) { \
     OutputDebugStringW(L"WREC: HRESULT failure at " WREC__FILE__ WREC__LINE__); \
