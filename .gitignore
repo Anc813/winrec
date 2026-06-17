@@ -24,4 +24,4 @@ mixed/
 multitrack/
 *.m4a
 *_devices.txt
-winrec_debug.log
+winrec_debug.lognul
