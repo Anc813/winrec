@@ -5,7 +5,7 @@ Welcome! This repository contains **winrec**, a lightweight Windows background a
 ## Project Overview
 - **Language:** C (C11 with atomics)
 - **APIs Used:** WASAPI, Media Foundation (Sink Writer, Resampler MFT), Win32 API (System Tray UI, notifications).
-- **Output Formats:** AAC or FLAC files stored in `mixed/` or `multitrack/` subdirectories.
+- **Output Formats:** AAC or FLAC files stored in `mixed/`, `multitrack/`, or `separate/` subdirectories.
 
 ## Setup & Development Commands
 - **Build the application:**
@@ -23,7 +23,13 @@ Welcome! This repository contains **winrec**, a lightweight Windows background a
 - **Mix multitrack recordings:**
   A helper batch script exists to mix recorded tracks using local `ffmpeg`:
   ```cmd
-  mix_multitrack.bat
+  scripts\mix_multitrack.bat
+  ```
+
+- **Release a new version:**
+  Automatically increments the patch version in C headers/resources, commits, creates a git tag, and pushes to GitHub (which triggers the `.github/workflows/release.yml` GitHub Actions pipeline to build and publish the `.exe`):
+  ```cmd
+  do_release.bat
   ```
 
 ## File Architecture
@@ -33,6 +39,7 @@ Welcome! This repository contains **winrec**, a lightweight Windows background a
 - [winrec_encoder.h](file:///D:/projects/tools/winrec/winrec_encoder.h): Media Foundation encoder utilizing IMFSinkWriter and Resampler MFTs to write streams and custom-mix them in mixed modes.
 - [winrec_tray.h](file:///D:/projects/tools/winrec/winrec_tray.h): System tray window, WndProc message handling, menus, and dynamic device discovery/notification timer callbacks.
 - [winrec.c](file:///D:/projects/tools/winrec/winrec.c): Entry point, application lifecycle, initialization, start/stop flow, and hotplugging logic.
+- `scripts/`: Contains helper scripts like `do_release.ps1` and `mix_multitrack.bat`.
 
 ## Coding Standards & Rules
 1. **Plain C (C11):** Keep the codebase simple and compliant with standard C. Avoid unnecessary C++-isms.
@@ -42,4 +49,4 @@ Welcome! This repository contains **winrec**, a lightweight Windows background a
 5. **Mixed Split Mode (`WREC_MODE_MIXED_SPLIT`):**
    - Microphones (non-loopback) are downmixed to mono and mixed into the **Left** channel.
    - Loopback system audio devices are downmixed to mono and mixed into the **Right** channel.
-6. **Version Increment:** Every code change/fix/improvement must increment the application version `WREC_VERSION` in [winrec.h](file:///D:/projects/tools/winrec/winrec.h), and also update the version resources (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`) in [winrec.rc](file:///D:/projects/tools/winrec/winrec.rc).
+6. **DO NOT Manually Increment Versions:** The application version (`WREC_VERSION` in `winrec.h` and resource file versions in `winrec.rc`) is handled entirely by the automated release script. Never bump the version manually unless explicitly requested by the user.
