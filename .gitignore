@@ -1,0 +1,36 @@
+# Build artifacts
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.log
+*.tlog
+*.cache
+*.lastbuildstate
+*.manifest
+*.res
+*.exp
+*.lib
+
+# IDE and intermediate
+Debug/
+Release/
+x64/
+.vs/
+*.suo
+*.user
+*.ncb
+*.sdf
+*.opensdf
+.idea/
+
+# Output directories and files
+mixed/
+multitrack/
+separate/
+*.m4a
+*.flac
+*_devices.txt
+
+# System / internal
+nul
