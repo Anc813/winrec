@@ -382,6 +382,14 @@ bool StartRecording(void)
             wchar_t FileName[256];
             GenerateFileName(FileName, ARRAYSIZE(FileName), &st, i);
 
+            DWORD OutW = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1;
+            DWORD OutH = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1;
+            if (g_Config.VideoHeightLimit > 0 && OutH > g_Config.VideoHeightLimit)
+            {
+                OutW = (OutW * g_Config.VideoHeightLimit / OutH) & ~1;
+                OutH = g_Config.VideoHeightLimit & ~1;
+            }
+
             WrecEncoderConfig EncConfig =
             {
                 .AudioFormats = { Slot->Capture.Format },
@@ -390,8 +398,8 @@ bool StartRecording(void)
                 .Config = &g_Config,
                 .HasVideo = true,
                 .VideoFps = g_Config.VideoFps,
-                .VideoWidth = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1,
-                .VideoHeight = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1,
+                .VideoWidth = OutW,
+                .VideoHeight = OutH,
                 .VideoQuality = g_Config.VideoQuality,
                 .D3D11Device = g_D3D11Device,
             };
@@ -500,14 +508,22 @@ bool StartRecording(void)
             WriteLog(L"WREC: Screen capture created, size: %dx%d\n", g_ScreenCapture.CurrentSize.Width, g_ScreenCapture.CurrentSize.Height);
         }
 
+        DWORD OutW = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1;
+        DWORD OutH = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1;
+        if (g_Config.VideoHeightLimit > 0 && OutH > g_Config.VideoHeightLimit)
+        {
+            OutW = (OutW * g_Config.VideoHeightLimit / OutH) & ~1;
+            OutH = g_Config.VideoHeightLimit & ~1;
+        }
+
         WrecEncoderConfig EncConfig =
         {
             .StreamCount = g_CaptureCount,
             .Config = &g_Config,
             .HasVideo = true,
             .VideoFps = g_Config.VideoFps,
-            .VideoWidth = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1,
-            .VideoHeight = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1,
+            .VideoWidth = OutW,
+            .VideoHeight = OutH,
             .VideoQuality = g_Config.VideoQuality,
             .D3D11Device = g_D3D11Device,
         };

@@ -11,6 +11,7 @@ typedef struct
     HWND Window;
     HMENU Menu;
     HMENU VideoSettingsMenu;
+    HMENU ResolutionMenu;
     bool Visible;
     HICON IdleIcon;
     HICON RecordIcon;
@@ -194,13 +195,47 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             CheckMenuItem(SubMenu, 499, MF_BYCOMMAND | (g_Config.VideoQuality == 100 ? MF_CHECKED : MF_UNCHECKED));
 
             HMENU VidMenu = Tray->VideoSettingsMenu;
+            HMENU ResMenu = Tray->ResolutionMenu;
+
+            // Update Resolution menu
+            RefreshDisplays();
+            
+            int DispW = 1920;
+            int DispH = 1080;
+            if (g_SelectedDisplay >= 0 && g_SelectedDisplay < g_DisplayCount) {
+                DispW = g_Displays[g_SelectedDisplay].Rect.right - g_Displays[g_SelectedDisplay].Rect.left;
+                DispH = g_Displays[g_SelectedDisplay].Rect.bottom - g_Displays[g_SelectedDisplay].Rect.top;
+            } else if (g_DisplayCount > 0) {
+                DispW = g_Displays[0].Rect.right - g_Displays[0].Rect.left;
+                DispH = g_Displays[0].Rect.bottom - g_Displays[0].Rect.top;
+            }
+
+            while (GetMenuItemCount(ResMenu) > 0) {
+                DeleteMenu(ResMenu, 0, MF_BYPOSITION);
+            }
+
+            wchar_t ResBuf[64];
+            wnsprintfW(ResBuf, ARRAYSIZE(ResBuf), L"Native (%dx%d)", DispW, DispH);
+            UINT rflags = MF_STRING | (g_Config.VideoHeightLimit == 0 ? MF_CHECKED : MF_UNCHECKED);
+            if (g_Recording) rflags |= MF_GRAYED;
+            AppendMenuW(ResMenu, rflags, 500, ResBuf);
+            AppendMenuW(ResMenu, MF_SEPARATOR, 0, NULL);
+
+            int limits[] = { 2160, 1440, 1080, 720 };
+            LPCWSTR limitNames[] = { L"4K (3840x2160)", L"2K (2560x1440)", L"1080p (1920x1080)", L"720p (1280x720)" };
+            for (int i = 0; i < 4; i++) {
+                if (DispH > limits[i]) {
+                    rflags = MF_STRING | (g_Config.VideoHeightLimit == limits[i] ? MF_CHECKED : MF_UNCHECKED);
+                    if (g_Recording) rflags |= MF_GRAYED;
+                    AppendMenuW(ResMenu, rflags, 501 + i, limitNames[i]);
+                }
+            }
 
             // Delete old items 100-115
             for (int i = 0; i < 16; i++) {
                 DeleteMenu(VidMenu, 100 + i, MF_BYCOMMAND);
             }
             
-            RefreshDisplays();
             for (int i = 0; i < g_DisplayCount; i++) {
                 wchar_t NameBuf[128];
                 wnsprintfW(NameBuf, ARRAYSIZE(NameBuf), L"Display %d (%dx%d)%s", i + 1,
@@ -326,6 +361,12 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             case 470: g_Config.VideoQuality = 70; WrecConfig_Save(&g_Config); break;
             case 490: g_Config.VideoQuality = 90; WrecConfig_Save(&g_Config); break;
             case 499: g_Config.VideoQuality = 100; WrecConfig_Save(&g_Config); break;
+
+            case 500: g_Config.VideoHeightLimit = 0; WrecConfig_Save(&g_Config); break;
+            case 501: g_Config.VideoHeightLimit = 2160; WrecConfig_Save(&g_Config); break;
+            case 502: g_Config.VideoHeightLimit = 1440; WrecConfig_Save(&g_Config); break;
+            case 503: g_Config.VideoHeightLimit = 1080; WrecConfig_Save(&g_Config); break;
+            case 504: g_Config.VideoHeightLimit = 720; WrecConfig_Save(&g_Config); break;
             case 16: // Open Last Recording
                 {
                     wchar_t RecentFolder[MAX_PATH];
@@ -464,6 +505,10 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(QualityMenu, MF_STRING, 490, L"Very High (Default)");
     AppendMenuW(QualityMenu, MF_STRING, 499, L"Ultra (Lossless-ish)");
 
+    HMENU ResolutionMenu = CreatePopupMenu();
+    Tray->ResolutionMenu = ResolutionMenu;
+
+    AppendMenuW(VideoSettingsMenu, MF_POPUP, (UINT_PTR)ResolutionMenu, L"Resolution");
     AppendMenuW(VideoSettingsMenu, MF_POPUP, (UINT_PTR)FpsMenu, L"FPS");
     AppendMenuW(VideoSettingsMenu, MF_POPUP, (UINT_PTR)QualityMenu, L"Quality (VBR)");
 

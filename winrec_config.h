@@ -32,6 +32,7 @@ typedef struct
     bool RecordDefaultOnly;
     DWORD VideoFps;
     DWORD VideoQuality;
+    DWORD VideoHeightLimit;
 }
 WrecConfig;
 
@@ -49,6 +50,7 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->RecordDefaultOnly = false;
     Config->VideoFps = 60;
     Config->VideoQuality = 90;
+    Config->VideoHeightLimit = 0;
 }
 
 extern WrecConfig g_Config;
@@ -76,6 +78,7 @@ static void WrecConfig_Save(const WrecConfig* Config)
         RegSetValueExW(Key, L"RecordDefaultOnly", 0, REG_DWORD, (const BYTE*)&DefaultOnlyVal, sizeof(DefaultOnlyVal));
         RegSetValueExW(Key, L"VideoFps", 0, REG_DWORD, (const BYTE*)&Config->VideoFps, sizeof(Config->VideoFps));
         RegSetValueExW(Key, L"VideoQuality", 0, REG_DWORD, (const BYTE*)&Config->VideoQuality, sizeof(Config->VideoQuality));
+        RegSetValueExW(Key, L"VideoHeightLimit", 0, REG_DWORD, (const BYTE*)&Config->VideoHeightLimit, sizeof(Config->VideoHeightLimit));
 
         RegCloseKey(Key);
     }
@@ -143,6 +146,9 @@ static void WrecConfig_Load(WrecConfig* Config)
 
         Size = sizeof(Config->VideoQuality);
         RegQueryValueExW(Key, L"VideoQuality", NULL, NULL, (BYTE*)&Config->VideoQuality, &Size);
+
+        Size = sizeof(Config->VideoHeightLimit);
+        RegQueryValueExW(Key, L"VideoHeightLimit", NULL, NULL, (BYTE*)&Config->VideoHeightLimit, &Size);
 
         RegCloseKey(Key);
     }
