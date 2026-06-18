@@ -51,14 +51,17 @@ bool g_Running = false;
 bool g_Recording = false;
 UINT64 g_StartTick = 0;
 wchar_t g_MappingFileName[256];
+static CRITICAL_SECTION g_EncoderLock;
 
 static bool ScreenCaptureCallback(ScreenCapture* Capture, ScreenCaptureFrame* Frame)
 {
+    EnterCriticalSection(&g_EncoderLock);
     if (g_Encoder)
     {
         uint64_t TimePeriod = MFllMulDiv(1, MF_UNITS_PER_SECOND, g_Config.VideoFps, 0);
         WrecEncoder_NewVideoFrame(g_Encoder, Frame->Texture, Frame->Rect, Frame->Time, TimePeriod);
     }
+    LeaveCriticalSection(&g_EncoderLock);
     return true;
 }
 
@@ -569,6 +572,27 @@ void StopRecording(void)
 {
     if (!g_Recording) return;
 
+    // ШАГ 1. Безопасно забираем указатели на энкодеры, чтобы фоновый поток WGC их больше не видел
+    EnterCriticalSection(&g_EncoderLock);
+    
+    WrecEncoder* SharedEnc = g_Encoder;
+    g_Encoder = NULL; // Коллбек WGC сработает вхолостую
+    
+    WrecEncoder* SepEnc[MAX_CAPTURES] = {0};
+    for (int i = 0; i < MAX_CAPTURES; i++) {
+        SepEnc[i] = g_Captures[i].Encoder;
+        g_Captures[i].Encoder = NULL;
+    }
+    LeaveCriticalSection(&g_EncoderLock);
+
+    // ШАГ 2. Останавливаем системный захват (и ждем его завершения)
+    if (g_Config.RecordMode != WREC_MODE_SEPARATE)
+    {
+        ScreenCapture_Stop(&g_ScreenCapture);
+        ScreenCapture_Release(&g_ScreenCapture);
+    }
+
+    // ШАГ 3. Останавливаем WASAPI микрофоны и скидываем энкодеры в фоновый поток финализации
     if (g_Config.RecordMode == WREC_MODE_SEPARATE)
     {
         for (int i = 0; i < MAX_CAPTURES; i++)
@@ -576,29 +600,24 @@ void StopRecording(void)
             WrecCaptureSlot* Slot = &g_Captures[i];
             if (Slot->Recording)
             {
-                StopAndDrainCaptureSlot(Slot, Slot->Encoder, 0);
-                StartFinalizeEncoder(Slot->Encoder);
-                Slot->Encoder = NULL;
+                StopAndDrainCaptureSlot(Slot, SepEnc[i], 0);
+                StartFinalizeEncoder(SepEnc[i]);
                 Slot->Recording = false;
             }
         }
     }
     else
     {
-        ScreenCapture_Stop(&g_ScreenCapture);
-        ScreenCapture_Release(&g_ScreenCapture);
-        
         for (int i = 0; i < MAX_CAPTURES; i++)
         {
             WrecCaptureSlot* Slot = &g_Captures[i];
             if (Slot->Recording)
             {
-                StopAndDrainCaptureSlot(Slot, g_Encoder, i);
+                StopAndDrainCaptureSlot(Slot, SharedEnc, i);
                 Slot->Recording = false;
             }
         }
-        StartFinalizeEncoder(g_Encoder);
-        g_Encoder = NULL;
+        StartFinalizeEncoder(SharedEnc);
     }
 
     KillTimer(g_Tray.Window, 1002);
@@ -608,7 +627,7 @@ void StopRecording(void)
 
     g_Tray.IconData.hIcon = g_Tray.IdleIcon;
     WrecTray_UpdateTooltip(&g_Tray, L"winrec (Idle)");
-    OutputDebugStringW(L"WREC: Recording stopped\n");
+    OutputDebugStringW(L"WREC: Recording stopped safely\n");
 }
 
 void OnDeviceChange(void)
@@ -869,6 +888,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
 
     WriteLog(L"WREC: Application starting (with file logging)\n");
     InitializeCriticalSection(&g_FinalizeLock);
+    InitializeCriticalSection(&g_EncoderLock);
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     MFStartup(MF_VERSION, MFSTARTUP_LITE);
 
@@ -886,6 +906,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     {
         OutputDebugStringW(L"WREC: Failed to initialize tray icon\n");
         DeleteCriticalSection(&g_FinalizeLock);
+        DeleteCriticalSection(&g_EncoderLock);
         return 1;
     }
     WrecTray_Show(&g_Tray);
@@ -915,7 +936,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
 
         ProcessAudioData();
 
-        if (g_Encoder)
+        if (g_Encoder || g_Config.RecordMode == WREC_MODE_SEPARATE)
         {
             UINT64 QpcTime;
             QueryPerformanceCounter((LARGE_INTEGER*)&QpcTime);
@@ -923,6 +944,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             QueryPerformanceFrequency(&Freq);
             uint64_t CurrentHns = MFllMulDiv(QpcTime, MF_UNITS_PER_SECOND, Freq.QuadPart, 0);
             uint64_t TimePeriod = MFllMulDiv(1, MF_UNITS_PER_SECOND, g_Config.VideoFps, 0);
+
+            EnterCriticalSection(&g_EncoderLock); // ВХОД В БЛОКИРОВКУ (ЗАЩИТА ОТ ГОНКИ ПОТОКОВ)
 
             if (g_Config.RecordMode == WREC_MODE_SEPARATE)
             {
@@ -944,12 +967,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             }
             else
             {
-                if (g_Encoder->VideoStreamIndex >= 0)
+                if (g_Encoder && g_Encoder->VideoStreamIndex >= 0)
                 {
                     UINT64 RelTime = (CurrentHns > g_Encoder->StartTime) ? (CurrentHns - g_Encoder->StartTime) : 0;
                     UINT64 ExpectedFrames = RelTime / TimePeriod;
 
-                    // Если реального времени прошло больше, чем у нас есть кадров - компенсируем дубликатом
                     if (ExpectedFrames > g_Encoder->VideoTotalFrames)
                     {
                         RECT EmptyRect = {0};
@@ -958,6 +980,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
                     }
                 }
             }
+
+            LeaveCriticalSection(&g_EncoderLock); // ВЫХОД ИЗ БЛОКИРОВКИ
         }
 
         Sleep(10);
@@ -966,6 +990,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     StopRecording();
     WaitForFinalizeThreads();
     DeleteCriticalSection(&g_FinalizeLock);
+    DeleteCriticalSection(&g_EncoderLock);
     WrecTray_Free(&g_Tray);
     IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(g_DeviceList.Enumerator, (IMMNotificationClient*)&g_NotificationClient);
     WrecDeviceList_Free(&g_DeviceList);
