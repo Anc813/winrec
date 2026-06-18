@@ -764,7 +764,7 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11Multithread, (void**)&Multithread);
         ID3D11Multithread_SetMultithreadProtected(Multithread, TRUE);
 
-        TexResize_Create(&Encoder->Resize, Config->D3D11Device, Config->VideoWidth, Config->VideoHeight, Config->VideoWidth, Config->VideoHeight, false, D3D11_BIND_RENDER_TARGET);
+        TexResize_Create(&Encoder->Resize, Config->D3D11Device, Config->VideoWidth, Config->VideoHeight, Config->VideoWidth, Config->VideoHeight, true, D3D11_BIND_RENDER_TARGET);
 
         D3D11_RENDER_TARGET_VIEW_DESC InputViewDesc =
         {
@@ -776,7 +776,7 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         FLOAT Black[] = { 0, 0, 0, 0 };
         ID3D11DeviceContext_ClearRenderTargetView(Context, Encoder->InputView, Black);
 
-        YuvConvert_Create(&Encoder->Convert, Config->D3D11Device, Encoder->Resize.OutputTexture, Config->VideoWidth, Config->VideoHeight, YuvColorSpace_BT709, false);
+        YuvConvert_Create(&Encoder->Convert, Config->D3D11Device, Encoder->Resize.OutputTexture, Config->VideoWidth, Config->VideoHeight, YuvColorSpace_BT709, true);
 
         for (size_t OutputIndex = 0; OutputIndex < ENCODER_VIDEO_BUFFER_COUNT; OutputIndex++)
         {
@@ -1221,6 +1221,9 @@ void WrecEncoder_NewVideoFrame(WrecEncoder* Encoder, ID3D11Texture2D* Texture, R
     }
 
     HRESULT hr = IMFSinkWriter_WriteSample(Encoder->Writer, Encoder->VideoStreamIndex, Sample);
+    
+    IMFSample_Release(Sample);
+    
     if (FAILED(hr))
     {
         WriteLog(L"WREC: IMFSinkWriter_WriteSample failed: 0x%X (Time=%u, RelTime=%u, StreamIdx=%d)\n", hr, (DWORD)Time, (DWORD)RelTime, Encoder->VideoStreamIndex);
