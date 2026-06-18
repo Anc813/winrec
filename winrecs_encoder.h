@@ -167,7 +167,9 @@ typedef struct
 
     // Video config
     bool HasVideo;
-    DWORD VideoWidth;
+    DWORD VideoInputWidth;   // Native capture size (for TexResize input texture)
+    DWORD VideoInputHeight;
+    DWORD VideoWidth;        // Encoded output size
     DWORD VideoHeight;
     DWORD VideoFps;
     DWORD VideoQuality; // 0 to 100
@@ -659,7 +661,21 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         MFCreateMediaType(&Type);
         IMFMediaType_SetGUID(Type, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
         IMFMediaType_SetGUID(Type, &MF_MT_SUBTYPE, &MFVideoFormat_H264);
-        IMFMediaType_SetUINT32(Type, &MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
+        IMFMediaType_SetUINT32(Type, &MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
+
+        // Select the minimum H.264 level that supports the chosen resolution+FPS.
+        // Without this, the Windows MFT silently clamps 1080p to 30 FPS (Level 4.0 limit).
+        // Level 4.2 supports up to 1080p@60; Level 5.1 supports up to 4K@30; Level 5.2 for 4K@60.
+        UINT32 H264Level;
+        DWORD W = Config->VideoWidth, H = Config->VideoHeight, Fps = Config->VideoFps;
+        if (W >= 3840 || H >= 2160)
+            H264Level = (Fps > 30) ? eAVEncH264VLevel5_2 : eAVEncH264VLevel5_1;
+        else if (W >= 2560 || H >= 1440)
+            H264Level = (Fps > 30) ? eAVEncH264VLevel5_1 : eAVEncH264VLevel4_2;
+        else
+            H264Level = (Fps > 30) ? eAVEncH264VLevel4_2 : eAVEncH264VLevel4;
+        IMFMediaType_SetUINT32(Type, &MF_MT_MPEG2_LEVEL, H264Level);
+
         IMFMediaType_SetUINT32(Type, &MF_MT_VIDEO_CHROMA_SITING, MFVideoChromaSubsampling_MPEG2);
         IMFMediaType_SetUINT32(Type, &MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_Wide);
         IMFMediaType_SetUINT32(Type, &MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
@@ -702,6 +718,14 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
 
             VARIANT Bframes = { .vt = VT_UI4, .ulVal = 2 };
             ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncMPVDefaultBPictureCount, &Bframes);
+
+            // Fix: Windows H.264 MFT writes time_scale=FPS in SPS instead of FPS*2,
+            // causing players to report half the FPS as "Original frame rate".
+            // Setting the frame rate explicitly via CodecAPI forces the correct SPS timing_info.
+            VARIANT FrameRate = { .vt = VT_UI4, .ulVal = Config->VideoFps };
+            ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncVideoOutputFrameRate, &FrameRate);
+            VARIANT FrameRateDen = { .vt = VT_UI4, .ulVal = 1 };
+            ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncVideoOutputFrameRateDenominator, &FrameRateDen);
 
             ICodecAPI_Release(CodecAPI);
         }
@@ -794,7 +818,10 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11Multithread, (void**)&Multithread);
         ID3D11Multithread_SetMultithreadProtected(Multithread, TRUE);
 
-        TexResize_Create(&Encoder->Resize, Config->D3D11Device, Config->VideoWidth, Config->VideoHeight, Config->VideoWidth, Config->VideoHeight, true, D3D11_BIND_RENDER_TARGET);
+        DWORD InW = Config->VideoInputWidth  > 0 ? Config->VideoInputWidth  : Config->VideoWidth;
+        DWORD InH = Config->VideoInputHeight > 0 ? Config->VideoInputHeight : Config->VideoHeight;
+
+        TexResize_Create(&Encoder->Resize, Config->D3D11Device, InW, InH, Config->VideoWidth, Config->VideoHeight, true, D3D11_BIND_RENDER_TARGET);
 
         D3D11_RENDER_TARGET_VIEW_DESC InputViewDesc =
         {
@@ -832,9 +859,9 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
             Encoder->VideoSample[OutputIndex] = VideoSample;
         }
 
-        Encoder->InputWidth = Config->VideoWidth;
-        Encoder->InputHeight = Config->VideoHeight;
-        Encoder->OutputWidth = Config->VideoWidth;
+        Encoder->InputWidth  = InW;
+        Encoder->InputHeight = InH;
+        Encoder->OutputWidth  = Config->VideoWidth;
         Encoder->OutputHeight = Config->VideoHeight;
         Encoder->FramerateNum = Config->VideoFps;
         Encoder->FramerateDen = 1;

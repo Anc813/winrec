@@ -382,8 +382,10 @@ bool StartRecording(void)
             wchar_t FileName[256];
             GenerateFileName(FileName, ARRAYSIZE(FileName), &st, i);
 
-            DWORD OutW = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1;
-            DWORD OutH = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1;
+            DWORD NatW = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1;
+            DWORD NatH = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1;
+            DWORD OutW = NatW;
+            DWORD OutH = NatH;
             if (g_Config.VideoHeightLimit > 0 && OutH > g_Config.VideoHeightLimit)
             {
                 OutW = (OutW * g_Config.VideoHeightLimit / OutH) & ~1;
@@ -398,7 +400,9 @@ bool StartRecording(void)
                 .Config = &g_Config,
                 .HasVideo = true,
                 .VideoFps = g_Config.VideoFps,
-                .VideoWidth = OutW,
+                .VideoInputWidth  = NatW,
+                .VideoInputHeight = NatH,
+                .VideoWidth  = OutW,
                 .VideoHeight = OutH,
                 .VideoQuality = g_Config.VideoQuality,
                 .D3D11Device = g_D3D11Device,
@@ -508,8 +512,10 @@ bool StartRecording(void)
             WriteLog(L"WREC: Screen capture created, size: %dx%d\n", g_ScreenCapture.CurrentSize.Width, g_ScreenCapture.CurrentSize.Height);
         }
 
-        DWORD OutW = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1;
-        DWORD OutH = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1;
+        DWORD NatW = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1;
+        DWORD NatH = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1;
+        DWORD OutW = NatW;
+        DWORD OutH = NatH;
         if (g_Config.VideoHeightLimit > 0 && OutH > g_Config.VideoHeightLimit)
         {
             OutW = (OutW * g_Config.VideoHeightLimit / OutH) & ~1;
@@ -522,7 +528,9 @@ bool StartRecording(void)
             .Config = &g_Config,
             .HasVideo = true,
             .VideoFps = g_Config.VideoFps,
-            .VideoWidth = OutW,
+            .VideoInputWidth  = NatW,
+            .VideoInputHeight = NatH,
+            .VideoWidth  = OutW,
             .VideoHeight = OutH,
             .VideoQuality = g_Config.VideoQuality,
             .D3D11Device = g_D3D11Device,
