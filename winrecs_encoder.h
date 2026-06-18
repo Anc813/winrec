@@ -170,7 +170,7 @@ typedef struct
     DWORD VideoWidth;
     DWORD VideoHeight;
     DWORD VideoFps;
-    DWORD VideoBitrate; // in bps
+    DWORD VideoQuality; // 0 to 100
     
     // D3D11 Device for video processing
     ID3D11Device* D3D11Device;
@@ -638,7 +638,7 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         IMFMediaType_SetUINT32(Type, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         IMFMediaType_SetUINT64(Type, &MF_MT_FRAME_RATE, MFT64(Config->VideoFps, 1));
         IMFMediaType_SetUINT64(Type, &MF_MT_FRAME_SIZE, MFT64(Config->VideoWidth, Config->VideoHeight));
-        IMFMediaType_SetUINT32(Type, &MF_MT_AVG_BITRATE, Config->VideoBitrate);
+        IMFMediaType_SetUINT32(Type, &MF_MT_AVG_BITRATE, 8000000); // Nominal bitrate to satisfy validation
 
         hr = IMFSinkWriter_AddStream(Writer, Type, &Encoder->VideoStreamIndex);
         IMFMediaType_Release(Type);
@@ -658,11 +658,11 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
         ICodecAPI* CodecAPI;
         if (SUCCEEDED(IMFSinkWriter_GetServiceForStream(Writer, Encoder->VideoStreamIndex, &GUID_NULL, &IID_ICodecAPI, (LPVOID*)&CodecAPI)))
         {
-            VARIANT RateControl = { .vt = VT_UI4, .ulVal = eAVEncCommonRateControlMode_UnconstrainedVBR };
+            VARIANT RateControl = { .vt = VT_UI4, .ulVal = eAVEncCommonRateControlMode_Quality };
             ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncCommonRateControlMode, &RateControl);
 
-            VARIANT Bitrate = { .vt = VT_UI4, .ulVal = Config->VideoBitrate };
-            ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncCommonMeanBitRate, &Bitrate);
+            VARIANT Quality = { .vt = VT_UI4, .ulVal = Config->VideoQuality };
+            ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncCommonQuality, &Quality);
 
             VARIANT GopSize = { .vt = VT_UI4, .ulVal = Config->VideoFps * 4 };
             ICodecAPI_SetValue(CodecAPI, &CODECAPI_AVEncMPVGOPSize, &GopSize);

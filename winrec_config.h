@@ -30,6 +30,8 @@ typedef struct
     WrecRecordMode RecordMode;
     bool AutoStartRecord;
     bool RecordDefaultOnly;
+    DWORD VideoFps;
+    DWORD VideoQuality;
 }
 WrecConfig;
 
@@ -45,6 +47,8 @@ static void WrecConfig_Default(WrecConfig* Config)
     Config->RecordMode = WREC_MODE_MIXED;
     Config->AutoStartRecord = false;
     Config->RecordDefaultOnly = false;
+    Config->VideoFps = 60;
+    Config->VideoQuality = 90;
 }
 
 extern WrecConfig g_Config;
@@ -70,6 +74,8 @@ static void WrecConfig_Save(const WrecConfig* Config)
         RegSetValueExW(Key, L"RecordMode", 0, REG_DWORD, (const BYTE*)&ModeVal, sizeof(ModeVal));
         RegSetValueExW(Key, L"AutoStartRecord", 0, REG_DWORD, (const BYTE*)&AutoVal, sizeof(AutoVal));
         RegSetValueExW(Key, L"RecordDefaultOnly", 0, REG_DWORD, (const BYTE*)&DefaultOnlyVal, sizeof(DefaultOnlyVal));
+        RegSetValueExW(Key, L"VideoFps", 0, REG_DWORD, (const BYTE*)&Config->VideoFps, sizeof(Config->VideoFps));
+        RegSetValueExW(Key, L"VideoQuality", 0, REG_DWORD, (const BYTE*)&Config->VideoQuality, sizeof(Config->VideoQuality));
 
         RegCloseKey(Key);
     }
@@ -131,6 +137,12 @@ static void WrecConfig_Load(WrecConfig* Config)
         {
             Config->RecordDefaultOnly = (DefaultOnlyVal != 0);
         }
+
+        Size = sizeof(Config->VideoFps);
+        RegQueryValueExW(Key, L"VideoFps", NULL, NULL, (BYTE*)&Config->VideoFps, &Size);
+
+        Size = sizeof(Config->VideoQuality);
+        RegQueryValueExW(Key, L"VideoQuality", NULL, NULL, (BYTE*)&Config->VideoQuality, &Size);
 
         RegCloseKey(Key);
     }

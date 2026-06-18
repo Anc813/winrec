@@ -139,6 +139,13 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             EnableMenuItem(SubMenu, 14, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 15, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
             EnableMenuItem(SubMenu, 17, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            
+            // Video Settings submenus
+            EnableMenuItem(SubMenu, 30, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 31, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 32, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 33, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
+            EnableMenuItem(SubMenu, 34, MF_BYCOMMAND | (g_Recording ? MF_GRAYED : MF_ENABLED));
 
             // Set checkmarks
             CheckMenuItem(SubMenu, 10, MF_BYCOMMAND | (g_Config.RecordMode == WREC_MODE_SEPARATE ? MF_CHECKED : MF_UNCHECKED));
@@ -148,6 +155,12 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             CheckMenuItem(SubMenu, 14, MF_BYCOMMAND | (g_Config.AutoStartRecord ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 15, MF_BYCOMMAND | (IsAutoStartEnabled() ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 17, MF_BYCOMMAND | (g_Config.RecordDefaultOnly ? MF_CHECKED : MF_UNCHECKED));
+
+            CheckMenuItem(SubMenu, 30, MF_BYCOMMAND | (g_Config.VideoFps == 30 ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 31, MF_BYCOMMAND | (g_Config.VideoFps == 60 ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 32, MF_BYCOMMAND | (g_Config.VideoQuality == 50 ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 33, MF_BYCOMMAND | (g_Config.VideoQuality == 70 ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(SubMenu, 34, MF_BYCOMMAND | (g_Config.VideoQuality == 90 ? MF_CHECKED : MF_UNCHECKED));
 
             // Track popup menu
             TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
@@ -235,6 +248,26 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
                 break;
             case 17: // Toggle RecordDefaultOnly
                 g_Config.RecordDefaultOnly = !g_Config.RecordDefaultOnly;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 30: // FPS 30
+                g_Config.VideoFps = 30;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 31: // FPS 60
+                g_Config.VideoFps = 60;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 32: // Quality Low
+                g_Config.VideoQuality = 50;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 33: // Quality Medium
+                g_Config.VideoQuality = 70;
+                WrecConfig_Save(&g_Config);
+                break;
+            case 34: // Quality High
+                g_Config.VideoQuality = 90;
                 WrecConfig_Save(&g_Config);
                 break;
             case 16: // Open Last Recording
@@ -347,6 +380,22 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_STRING, 14, L"Auto-start recording on launch");
     AppendMenuW(Tray->Menu, MF_STRING, 15, L"Start winrec with Windows");
     AppendMenuW(Tray->Menu, MF_STRING, 17, L"Record default devices only");
+    AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
+
+    HMENU VideoSettingsMenu = CreatePopupMenu();
+    HMENU FpsMenu = CreatePopupMenu();
+    AppendMenuW(FpsMenu, MF_STRING, 30, L"30 FPS");
+    AppendMenuW(FpsMenu, MF_STRING, 31, L"60 FPS");
+    
+    HMENU QualityMenu = CreatePopupMenu();
+    AppendMenuW(QualityMenu, MF_STRING, 32, L"Low (Smaller File)");
+    AppendMenuW(QualityMenu, MF_STRING, 33, L"Medium");
+    AppendMenuW(QualityMenu, MF_STRING, 34, L"High (Best Quality)");
+
+    AppendMenuW(VideoSettingsMenu, MF_POPUP, (UINT_PTR)FpsMenu, L"FPS");
+    AppendMenuW(VideoSettingsMenu, MF_POPUP, (UINT_PTR)QualityMenu, L"Quality (VBR)");
+
+    AppendMenuW(Tray->Menu, MF_POPUP, (UINT_PTR)VideoSettingsMenu, L"Video Settings");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Last Recording");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);

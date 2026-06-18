@@ -386,10 +386,11 @@ bool StartRecording(void)
                 .StreamCount = 1,
                 .Config = &g_Config,
                 .HasVideo = true,
-                .VideoFps = 15,
-                .VideoWidth = 1920,
-                .VideoHeight = 1080,
-                .VideoBitrate = 8000000,
+                .VideoFps = g_Config.VideoFps,
+                .VideoWidth = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1,
+                .VideoHeight = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1,
+                .VideoQuality = g_Config.VideoQuality,
+                .D3D11Device = g_D3D11Device,
             };
 
             if (!WrecEncoder_Start(Slot->Encoder, FileName, &EncConfig))
@@ -501,10 +502,10 @@ bool StartRecording(void)
             .StreamCount = g_CaptureCount,
             .Config = &g_Config,
             .HasVideo = true,
-            .VideoFps = 15,
+            .VideoFps = g_Config.VideoFps,
             .VideoWidth = (g_ScreenCapture.CurrentSize.Width > 0 ? g_ScreenCapture.CurrentSize.Width : 1920) & ~1,
             .VideoHeight = (g_ScreenCapture.CurrentSize.Height > 0 ? g_ScreenCapture.CurrentSize.Height : 1080) & ~1,
-            .VideoBitrate = 8000000,
+            .VideoQuality = g_Config.VideoQuality,
             .D3D11Device = g_D3D11Device,
         };
 
