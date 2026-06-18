@@ -10,6 +10,7 @@ typedef struct
     NOTIFYICONDATAW IconData;
     HWND Window;
     HMENU Menu;
+    HMENU VideoSettingsMenu;
     bool Visible;
     HICON IdleIcon;
     HICON RecordIcon;
@@ -192,16 +193,11 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
             CheckMenuItem(SubMenu, 490, MF_BYCOMMAND | (g_Config.VideoQuality == 90 ? MF_CHECKED : MF_UNCHECKED));
             CheckMenuItem(SubMenu, 499, MF_BYCOMMAND | (g_Config.VideoQuality == 100 ? MF_CHECKED : MF_UNCHECKED));
 
-            // Clear existing display menu items (if we dynamically recreated them, but here we can just rebuild the popup or checkmarks)
-            // But wait, the menu is static in WrecTray_Init. Better to dynamically rebuild the Display menu here before TrackPopupMenu.
-            
-            // Actually, we can remove the old display menu items and re-add them.
-            // Let's just update the checkmarks for now, assuming they are added in WrecTray_Init.
-            // Wait, we need to rebuild the Displays menu because monitors can hot-plug.
-            
+            HMENU VidMenu = Tray->VideoSettingsMenu;
+
             // Delete old items 100-115
             for (int i = 0; i < 16; i++) {
-                DeleteMenu(SubMenu, 100 + i, MF_BYCOMMAND);
+                DeleteMenu(VidMenu, 100 + i, MF_BYCOMMAND);
             }
             
             RefreshDisplays();
@@ -215,22 +211,20 @@ static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LP
                 UINT flags = MF_STRING | (g_SelectedDisplay == i ? MF_CHECKED : MF_UNCHECKED);
                 if (g_Recording) flags |= MF_GRAYED;
                 
-                InsertMenuW(SubMenu, 3, MF_BYPOSITION | flags, 100 + i, NameBuf);
+                InsertMenuW(VidMenu, i, MF_BYPOSITION | flags, 100 + i, NameBuf);
             }
             // Add separator if we have displays
             if (g_DisplayCount > 0) {
-                InsertMenuW(SubMenu, 3 + g_DisplayCount, MF_BYPOSITION | MF_SEPARATOR, (UINT_PTR)-1, NULL);
+                InsertMenuW(VidMenu, g_DisplayCount, MF_BYPOSITION | MF_SEPARATOR, (UINT_PTR)-1, NULL);
             }
             
             TrackPopupMenu(SubMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, p.x, p.y, 0, hWnd, NULL);
             PostMessageW(hWnd, WM_NULL, 0, 0);
             
-            // Clean up the dynamically added items AFTER the menu closes so we don't pollute it next time
-            // Wait, TrackPopupMenu blocks until closed.
             if (g_DisplayCount > 0) {
-                DeleteMenu(SubMenu, 3 + g_DisplayCount, MF_BYPOSITION); // delete separator
+                DeleteMenu(VidMenu, g_DisplayCount, MF_BYPOSITION); // delete separator
                 for (int i = 0; i < g_DisplayCount; i++) {
-                    DeleteMenu(SubMenu, 100 + i, MF_BYCOMMAND);
+                    DeleteMenu(VidMenu, 100 + i, MF_BYCOMMAND);
                 }
             }
         }
@@ -440,9 +434,6 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
 
     AppendMenuW(Tray->Menu, MF_GRAYED | MF_DISABLED, 0, L"winrec v" WREC_VERSION);
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(Tray->Menu, MF_STRING, 1, L"Start Recording");
-    AppendMenuW(Tray->Menu, MF_STRING, 2, L"Stop Recording");
-    AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 10, L"Mode: Separate Files (Debug)");
     AppendMenuW(Tray->Menu, MF_STRING, 11, L"Mode: Multitrack");
     AppendMenuW(Tray->Menu, MF_STRING, 12, L"Mode: Mixed Stereo");
@@ -454,6 +445,8 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
 
     HMENU VideoSettingsMenu = CreatePopupMenu();
+    Tray->VideoSettingsMenu = VideoSettingsMenu;
+
     HMENU FpsMenu = CreatePopupMenu();
     AppendMenuW(FpsMenu, MF_STRING, 301, L"1 FPS");
     AppendMenuW(FpsMenu, MF_STRING, 303, L"3 FPS");
@@ -476,8 +469,9 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
 
     AppendMenuW(Tray->Menu, MF_POPUP, (UINT_PTR)VideoSettingsMenu, L"Video Settings");
     AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(Tray->Menu, MF_STRING, 1, L"Start Recording");
+    AppendMenuW(Tray->Menu, MF_STRING, 2, L"Stop Recording");
     AppendMenuW(Tray->Menu, MF_STRING, 16, L"Open Last Recording");
-    AppendMenuW(Tray->Menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(Tray->Menu, MF_STRING, 3, L"Exit");
 
     Tray->IdleIcon = CreateDynamicIcon(false);
