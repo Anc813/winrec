@@ -56,7 +56,7 @@ static bool ScreenCaptureCallback(ScreenCapture* Capture, ScreenCaptureFrame* Fr
 {
     if (g_Encoder)
     {
-        uint64_t TimePeriod = MFllMulDiv(1, MF_UNITS_PER_SECOND, 15, 0);
+        uint64_t TimePeriod = MFllMulDiv(1, MF_UNITS_PER_SECOND, g_Config.VideoFps, 0);
         WrecEncoder_NewVideoFrame(g_Encoder, Frame->Texture, Frame->Rect, Frame->Time, TimePeriod);
     }
     return true;
