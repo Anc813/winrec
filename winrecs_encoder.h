@@ -607,7 +607,12 @@ bool WrecEncoder_Start(WrecEncoder* Encoder, LPWSTR FileName, const WrecEncoderC
     Encoder->StreamCount = Config->StreamCount;
     Encoder->Config = Config->Config;
     Encoder->MixerMixedSamples = 0;
-    Encoder->StartTime = 0;
+    
+    LARGE_INTEGER Qpc, Freq;
+    QueryPerformanceCounter(&Qpc);
+    QueryPerformanceFrequency(&Freq);
+    Encoder->StartTime = MFllMulDiv(Qpc.QuadPart, MF_UNITS_PER_SECOND, Freq.QuadPart, 0);
+
     Encoder->Stopping = false;
 
     // 1. Create Sink Writer
@@ -1103,20 +1108,11 @@ void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples
     WrecEncoderStream* Stream = &Encoder->Streams[StreamIdx];
     if (!Stream->Active && !Encoder->Stopping) return;
 
-    if (Encoder->StartTime == 0)
-    {
-        if (Encoder->VideoStreamIndex != -1) return;
-        Encoder->StartTime = Time;
-    }
-
-    if (Time < Encoder->StartTime)
-    {
-        // For simplicity, drop the entire audio packet if it starts before the video stream.
-        return;
-    }
+    // Если пакет аудио пришел ДО начала записи (из старого буфера WASAPI), пропускаем его
+    uint64_t Duration = MFllMulDiv(FrameCount, MF_UNITS_PER_SECOND, Stream->AudioSampleRate, 0);
+    if (Time + Duration <= Encoder->StartTime) return; 
 
     uint64_t RelTime = (Time > Encoder->StartTime) ? (Time - Encoder->StartTime) : 0;
-    uint64_t Duration = MFllMulDiv(FrameCount, MF_UNITS_PER_SECOND, Stream->AudioSampleRate, 0);
     Stream->NextSampleTime = RelTime + Duration;
 
     // If in Mixed Mode, align this stream by inserting silence in case of a gap
@@ -1224,48 +1220,27 @@ void WrecEncoder_NewVideoFrame(WrecEncoder* Encoder, ID3D11Texture2D* Texture, R
 
     IMFSample* Sample = Encoder->VideoSample[OutputIndex];
 
-    if (Encoder->VideoLastTime != 0x8000000000000000ULL)
-    {
-        if (Encoder->VideoDiscontinuity)
-        {
-            IMFSample_SetUINT32(Sample, &MFSampleExtension_Discontinuity, TRUE);
-            Encoder->VideoDiscontinuity = FALSE;
-        }
-
-        if (Time < Encoder->VideoLastTime)
-        {
-            // too early frame, drop it
-            atomic_fetch_or(&Encoder->VideoSampleAvailable, 1ULL << OutputIndex);
-            WakeByAddressSingle((PVOID)&Encoder->VideoSampleAvailable);
-            return;
-        }
-
-        if (Time > Encoder->VideoLastTime + TimePeriod)
-        {
-            // late frame - need to copy it
-            Encoder->VideoDiscontinuity = TRUE;
-        }
-    }
-    else
-    {
-        Encoder->VideoLastTime = Time;
-    }
-
-    while (Encoder->VideoLastTime <= Time)
-    {
-        Encoder->VideoLastTime += TimePeriod;
-    }
-
-    if (Encoder->StartTime == 0)
-    {
-        Encoder->StartTime = Time;
-        WriteLog(L"WREC: First video frame, StartTime = %u, TimePeriod = %u\n", (DWORD)Encoder->StartTime, (DWORD)TimePeriod);
-    }
-
     UINT64 RelTime = (Time > Encoder->StartTime) ? (Time - Encoder->StartTime) : 0;
-    
-    IMFSample_SetSampleTime(Sample, RelTime);
+    UINT64 ExpectedFrameIndex = RelTime / TimePeriod;
+
+    // Если кадр пришел слишком рано (мы уже записали кадр для этого слота времени)
+    if (ExpectedFrameIndex < Encoder->VideoTotalFrames)
+    {
+        atomic_fetch_or(&Encoder->VideoSampleAvailable, 1ULL << OutputIndex);
+        WakeByAddressSingle((PVOID)&Encoder->VideoSampleAvailable);
+        return;
+    }
+
+    // Жестко привязываем время кадра к его порядковому номеру (CFR - Constant Frame Rate)
+    // Это гарантирует, что длина видео дорожки будет 1-в-1 совпадать с аудио
+    UINT64 PresentationTime = Encoder->VideoTotalFrames * TimePeriod;
+
+    IMFSample_SetSampleTime(Sample, PresentationTime);
     IMFSample_SetSampleDuration(Sample, TimePeriod);
+
+    // Увеличиваем счетчик кадров
+    Encoder->VideoTotalFrames++;
+    Encoder->VideoLastTime = Time; // Оставляем для winrecs.c, чтобы он понимал, когда кадров нет
 
     IMFTrackedSample* Tracked;
     if (SUCCEEDED(IMFSample_QueryInterface(Sample, &IID_IMFTrackedSample, (LPVOID*)&Tracked)))

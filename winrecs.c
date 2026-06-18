@@ -928,27 +928,33 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             {
                 for (int i = 0; i < MAX_CAPTURES; i++)
                 {
-                    if (g_Captures[i].Recording && g_Captures[i].Encoder)
+                    if (g_Captures[i].Recording && g_Captures[i].Encoder && g_Captures[i].Encoder->VideoStreamIndex >= 0)
                     {
-                        if (g_Captures[i].Encoder->VideoStreamIndex >= 0 && g_Captures[i].Encoder->StartTime != 0 && g_Captures[i].Encoder->VideoLastTime != 0x8000000000000000ULL)
+                        UINT64 RelTime = (CurrentHns > g_Captures[i].Encoder->StartTime) ? (CurrentHns - g_Captures[i].Encoder->StartTime) : 0;
+                        UINT64 ExpectedFrames = RelTime / TimePeriod;
+
+                        if (ExpectedFrames > g_Captures[i].Encoder->VideoTotalFrames)
                         {
-                            if (CurrentHns > g_Captures[i].Encoder->VideoLastTime + TimePeriod)
-                            {
-                                RECT EmptyRect = {0};
-                                WrecEncoder_NewVideoFrame(g_Captures[i].Encoder, NULL, EmptyRect, CurrentHns, TimePeriod);
-                            }
+                            RECT EmptyRect = {0};
+                            UINT64 FakeTime = g_Captures[i].Encoder->StartTime + (g_Captures[i].Encoder->VideoTotalFrames * TimePeriod);
+                            WrecEncoder_NewVideoFrame(g_Captures[i].Encoder, NULL, EmptyRect, FakeTime, TimePeriod);
                         }
                     }
                 }
             }
             else
             {
-                if (g_Encoder->VideoStreamIndex >= 0 && g_Encoder->StartTime != 0 && g_Encoder->VideoLastTime != 0x8000000000000000ULL)
+                if (g_Encoder->VideoStreamIndex >= 0)
                 {
-                    if (CurrentHns > g_Encoder->VideoLastTime + TimePeriod)
+                    UINT64 RelTime = (CurrentHns > g_Encoder->StartTime) ? (CurrentHns - g_Encoder->StartTime) : 0;
+                    UINT64 ExpectedFrames = RelTime / TimePeriod;
+
+                    // Если реального времени прошло больше, чем у нас есть кадров - компенсируем дубликатом
+                    if (ExpectedFrames > g_Encoder->VideoTotalFrames)
                     {
                         RECT EmptyRect = {0};
-                        WrecEncoder_NewVideoFrame(g_Encoder, NULL, EmptyRect, CurrentHns, TimePeriod);
+                        UINT64 FakeTime = g_Encoder->StartTime + (g_Encoder->VideoTotalFrames * TimePeriod);
+                        WrecEncoder_NewVideoFrame(g_Encoder, NULL, EmptyRect, FakeTime, TimePeriod);
                     }
                 }
             }
