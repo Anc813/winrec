@@ -49,6 +49,7 @@
 #endif
 
 #define MUL_DIV_ROUND_UP(a, b, c) (((a) * (b) + (c) - 1) / (c))
+#define DIV_ROUND_UP(value, align) (((value) + (align) - 1) / (align))
 
 typedef struct
 {

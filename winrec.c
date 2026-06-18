@@ -199,10 +199,6 @@ static void StopAndDrainCaptureSlot(WrecCaptureSlot* Slot, WrecEncoder* Encoder,
     AudioData Data;
     while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
     {
-        if (Encoder->StartTime == (UINT64)-1)
-        {
-            Encoder->StartTime = Data.Time;
-        }
         WrecEncoder_NewSamples(Encoder, StreamIdx, Data.Samples, (DWORD)Data.Count, Data.Time);
         WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
     }
@@ -714,11 +710,6 @@ static void ProcessAudioData(void)
             AudioData Data;
             while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
             {
-                if (Slot->Encoder->StartTime == (UINT64)-1)
-                {
-                    Slot->Encoder->StartTime = Data.Time;
-                }
-
                 WrecEncoder_NewSamples(Slot->Encoder, 0, Data.Samples, (DWORD)Data.Count, Data.Time);
                 WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
             }
@@ -734,11 +725,6 @@ static void ProcessAudioData(void)
             AudioData Data;
             while (WrecAudioCapture_GetData(&Slot->Capture, &Data, 0))
             {
-                if (g_Encoder->StartTime == (UINT64)-1)
-                {
-                    g_Encoder->StartTime = Data.Time;
-                }
-
                 WrecEncoder_NewSamples(g_Encoder, i, Data.Samples, (DWORD)Data.Count, Data.Time);
                 WrecAudioCapture_ReleaseData(&Slot->Capture, &Data);
             }

@@ -67,4 +67,19 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo Build successful: winrec.exe
+echo Compiling shaders...
+if not exist shaders mkdir shaders
+for %%P in (ResizePassH ResizePassV ResizeLinearPassH ResizeLinearPassV ConvertSinglePass ConvertPass1 ConvertPass2) do (
+    fxc.exe /nologo /O3 /Qstrip_reflect /Qstrip_debug /Qstrip_priv /WX /Ges /T cs_5_0 /E %%P /Fo shaders\%%P.dxbc winrecs_shaders.hlsl || exit /b 1
+    fxc.exe /nologo /compress /Vn %%PShaderBytes /Fo shaders\%%P.dcs /Fh shaders\%%P.h shaders\%%P.dxbc || exit /b 1
+)
+
+echo Building winrecs (Screen + Audio)...
+set WINRECS_LIBS=dxgi.lib d3d11.lib dwmapi.lib d3dcompiler.lib evr.lib strmiids.lib ksuser.lib mmdevapi.lib wmcodecdspuuid.lib uxtheme.lib OneCore.lib CoreMessaging.lib
+cl %CFLAGS% winrecs.c winrec.res /Fewinrecs.exe %LIBS% %WINRECS_LIBS% %LFLAGS%
+if %ERRORLEVEL% neq 0 (
+    echo Build failed!
+    exit /b 1
+)
+
+echo Build successful: winrec.exe, winrecs.exe

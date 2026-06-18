@@ -50,4 +50,12 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo Build successful: winrec.exe
+echo Building winrecs...
+set WINRECS_LIBS=dxgi.lib d3d11.lib dwmapi.lib d3dcompiler.lib evr.lib strmiids.lib ksuser.lib mmdevapi.lib wmcodecdspuuid.lib uxtheme.lib OneCore.lib CoreMessaging.lib
+cl %CFLAGS% winrecs.c winrec.res /Fewinrecs.exe %LIBS% %WINRECS_LIBS%
+if %ERRORLEVEL% neq 0 (
+    echo Build failed!
+    exit /b 1
+)
+
+echo Build successful: winrec.exe, winrecs.exe
