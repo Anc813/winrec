@@ -482,22 +482,47 @@ static void WrecEncoder__MixAndWrite(WrecEncoder* Encoder)
     }
     else
     {
-        for (uint32_t i = 0; i < CountToMix; i++)
+        uint32_t FrameCount = CountToMix / 2;
+        for (uint32_t f = 0; f < FrameCount; f++)
         {
-            int Sum = 0;
+            uint32_t i_left = 2 * f;
+            uint32_t i_right = 2 * f + 1;
+
+            int SumLeft = 0;
+            int SumRight = 0;
+
             for (int s = 0; s < Encoder->StreamCount; s++)
             {
                 WrecEncoderStream* Stream = &Encoder->Streams[s];
                 if (Stream->Active)
                 {
-                    short val = Stream->MixerBuffer[(Stream->MixerReadPtr + i) % Stream->MixerBufferSize];
-                    Sum += val;
+                    short valL = Stream->MixerBuffer[(Stream->MixerReadPtr + i_left) % Stream->MixerBufferSize];
+                    short valR = Stream->MixerBuffer[(Stream->MixerReadPtr + i_right) % Stream->MixerBufferSize];
+
+                    if (Stream->IsLoopback)
+                    {
+                        SumLeft += valL;
+                        SumRight += valR;
+                    }
+                    else
+                    {
+                        // Microphones are often mono but captured as stereo with the right channel silent.
+                        // Downmixing to mono (valL + valR) ensures the mic is audible in both ears
+                        // without halving the volume for typical Left-only interfaces.
+                        int valMono = valL + valR;
+                        SumLeft += valMono;
+                        SumRight += valMono;
+                    }
                 }
             }
 
-            if (Sum > 32767) Sum = 32767;
-            if (Sum < -32768) Sum = -32768;
-            MixedBuffer[i] = (short)Sum;
+            if (SumLeft > 32767) SumLeft = 32767;
+            if (SumLeft < -32768) SumLeft = -32768;
+            MixedBuffer[i_left] = (short)SumLeft;
+
+            if (SumRight > 32767) SumRight = 32767;
+            if (SumRight < -32768) SumRight = -32768;
+            MixedBuffer[i_right] = (short)SumRight;
         }
     }
 
@@ -1098,11 +1123,34 @@ void WrecEncoder_NewSamples(WrecEncoder* Encoder, int StreamIdx, LPCVOID Samples
     if (Encoder->Config->RecordMode == WREC_MODE_MIXED || Encoder->Config->RecordMode == WREC_MODE_MIXED_SPLIT)
     {
         uint64_t TargetSampleOffset = MFllMulDiv(RelTime, Encoder->Config->AudioSamplerate, MF_UNITS_PER_SECOND, 0) * Encoder->Config->AudioChannels;
-        if (TargetSampleOffset > Stream->MixerSamplesWritten)
+        uint64_t MaxJitterSamples = (Encoder->Config->AudioSamplerate * Encoder->Config->AudioChannels) / 10; // 100ms
+
+        if (TargetSampleOffset > Stream->MixerSamplesWritten + MaxJitterSamples)
         {
             uint64_t GapSamples = TargetSampleOffset - Stream->MixerSamplesWritten;
+            WriteLog(L"WREC: Audio Stream %d drifted behind by %u samples. Padding silence.\n", StreamIdx, (DWORD)GapSamples);
             // Pad silence to align
             WrecEncoder__PushSilenceToMixer(Encoder, StreamIdx, GapSamples);
+        }
+        else if (Stream->MixerSamplesWritten > TargetSampleOffset + MaxJitterSamples)
+        {
+            uint64_t ExcessSamples = Stream->MixerSamplesWritten - TargetSampleOffset;
+            uint64_t ExcessFrames = ExcessSamples / Encoder->Config->AudioChannels;
+
+            if (ExcessFrames >= FrameCount)
+            {
+                WriteLog(L"WREC: Audio Stream %d drifted ahead by %u samples. Dropping entire packet (%u frames).\n", StreamIdx, (DWORD)ExcessSamples, (DWORD)FrameCount);
+                return;
+            }
+            else if (ExcessFrames > 0)
+            {
+                WriteLog(L"WREC: Audio Stream %d drifted ahead by %u samples. Dropping %u frames.\n", StreamIdx, (DWORD)ExcessSamples, (DWORD)ExcessFrames);
+                FrameCount -= (DWORD)ExcessFrames;
+                Samples = (const BYTE*)Samples + ExcessFrames * Stream->AudioFrameSize;
+                
+                Duration = MFllMulDiv(FrameCount, MF_UNITS_PER_SECOND, Stream->AudioSampleRate, 0);
+                Stream->NextSampleTime = RelTime + Duration;
+            }
         }
     }
 
@@ -1141,6 +1189,7 @@ void WrecEncoder_NewVideoFrame(WrecEncoder* Encoder, ID3D11Texture2D* Texture, R
 
     ID3D11Multithread_Enter(Encoder->Multithread);
 
+    if (Texture != NULL)
     {
         D3D11_BOX Box = {
             .left = Rect.left,
@@ -1183,9 +1232,7 @@ void WrecEncoder_NewVideoFrame(WrecEncoder* Encoder, ID3D11Texture2D* Texture, R
             Encoder->VideoDiscontinuity = FALSE;
         }
 
-        UINT64 DeltaTime = Time - Encoder->VideoLastTime;
-
-        if (DeltaTime < TimePeriod / 2)
+        if (Time < Encoder->VideoLastTime)
         {
             // too early frame, drop it
             atomic_fetch_or(&Encoder->VideoSampleAvailable, 1ULL << OutputIndex);
@@ -1193,14 +1240,21 @@ void WrecEncoder_NewVideoFrame(WrecEncoder* Encoder, ID3D11Texture2D* Texture, R
             return;
         }
 
-        if (DeltaTime > TimePeriod * 3 / 2)
+        if (Time > Encoder->VideoLastTime + TimePeriod)
         {
             // late frame - need to copy it
             Encoder->VideoDiscontinuity = TRUE;
         }
     }
+    else
+    {
+        Encoder->VideoLastTime = Time;
+    }
 
-    Encoder->VideoLastTime = Time;
+    while (Encoder->VideoLastTime <= Time)
+    {
+        Encoder->VideoLastTime += TimePeriod;
+    }
 
     if (Encoder->StartTime == 0)
     {

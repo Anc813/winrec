@@ -914,6 +914,46 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         }
 
         ProcessAudioData();
+
+        if (g_Encoder)
+        {
+            UINT64 QpcTime;
+            QueryPerformanceCounter((LARGE_INTEGER*)&QpcTime);
+            LARGE_INTEGER Freq;
+            QueryPerformanceFrequency(&Freq);
+            uint64_t CurrentHns = MFllMulDiv(QpcTime, MF_UNITS_PER_SECOND, Freq.QuadPart, 0);
+            uint64_t TimePeriod = MFllMulDiv(1, MF_UNITS_PER_SECOND, g_Config.VideoFps, 0);
+
+            if (g_Config.RecordMode == WREC_MODE_SEPARATE)
+            {
+                for (int i = 0; i < MAX_CAPTURES; i++)
+                {
+                    if (g_Captures[i].Recording && g_Captures[i].Encoder)
+                    {
+                        if (g_Captures[i].Encoder->VideoStreamIndex >= 0 && g_Captures[i].Encoder->StartTime != 0 && g_Captures[i].Encoder->VideoLastTime != 0x8000000000000000ULL)
+                        {
+                            if (CurrentHns > g_Captures[i].Encoder->VideoLastTime + TimePeriod)
+                            {
+                                RECT EmptyRect = {0};
+                                WrecEncoder_NewVideoFrame(g_Captures[i].Encoder, NULL, EmptyRect, CurrentHns, TimePeriod);
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                if (g_Encoder->VideoStreamIndex >= 0 && g_Encoder->StartTime != 0 && g_Encoder->VideoLastTime != 0x8000000000000000ULL)
+                {
+                    if (CurrentHns > g_Encoder->VideoLastTime + TimePeriod)
+                    {
+                        RECT EmptyRect = {0};
+                        WrecEncoder_NewVideoFrame(g_Encoder, NULL, EmptyRect, CurrentHns, TimePeriod);
+                    }
+                }
+            }
+        }
+
         Sleep(10);
     }
 
