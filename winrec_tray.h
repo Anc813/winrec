@@ -13,6 +13,7 @@ typedef struct
     bool Visible;
     HICON IdleIcon;
     HICON RecordIcon;
+    UINT TaskbarCreatedMsg;
 }
 WrecTray;
 
@@ -117,6 +118,15 @@ static void GetRecentRecordsFolder(wchar_t* OutFolder, DWORD FolderMaxLen,
 static LRESULT CALLBACK WrecTray__WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
     WrecTray* Tray = (WrecTray*)GetWindowLongPtrW(hWnd, GWLP_USERDATA);
+
+    // Re-add tray icon when explorer.exe restarts
+    if (Tray && Tray->TaskbarCreatedMsg && Msg == Tray->TaskbarCreatedMsg)
+    {
+        Tray->Visible = false;
+        Shell_NotifyIconW(NIM_ADD, &Tray->IconData);
+        Tray->Visible = true;
+        return 0;
+    }
 
     switch (Msg)
     {
@@ -362,6 +372,8 @@ static bool WrecTray_Init(WrecTray* Tray, HINSTANCE Instance)
     Tray->IconData.uCallbackMessage = WREC_TRAY_ICON;
     Tray->IconData.hIcon = Tray->IdleIcon;
     SAFE_WCSCOPY(Tray->IconData.szTip, WREC_TITLE L" (Idle)");
+
+    Tray->TaskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
 
     return true;
 }
